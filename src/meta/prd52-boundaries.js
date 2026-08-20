@@ -90,6 +90,20 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   { nome: "autorizacaoDaLease", fatia: "S54.4b" },
   { nome: "consumirBudget", fatia: "S54.4b" },
 
+  // ── S54.4c — Task Graph (autorizada; em implementação) ──
+  //
+  // O MÍNIMO desta fatia, e nada além. O Task Graph é ESTRUTURA: monta, valida,
+  // ordena, transiciona nó e serializa. Ele não executa, não agenda e não
+  // retoma — e por isso `agendarMissao`, `runMissionLoop`, `drenarMissao` e
+  // `retomarMissao` continuam com `fatia: null` logo abaixo. Um grafo que
+  // soubesse rodar a si mesmo já seria o scheduler, entrando por carona.
+  { nome: "construirTaskGraph", fatia: "S54.4c" },
+  { nome: "buildTaskGraph", fatia: "S54.4c" },
+  { nome: "ordemTopologica", fatia: "S54.4c" },
+  { nome: "transicionarNo", fatia: "S54.4c" },
+  { nome: "propagarBloqueio", fatia: "S54.4c" },
+  { nome: "serializarGrafo", fatia: "S54.4c" },
+
   // ── AINDA NÃO AUTORIZADAS — nem dentro do território ──
   { nome: "agendarMissao", fatia: null },
   { nome: "scheduleMission", fatia: null },
@@ -101,8 +115,6 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   { nome: "resumeMission", fatia: null },
   { nome: "drenarMissao", fatia: null },
   { nome: "drainMission", fatia: null },
-  { nome: "construirTaskGraph", fatia: null },
-  { nome: "buildTaskGraph", fatia: null },
 ])
 
 /** Compat: quem só quer os nomes proibidos FORA do território. */

@@ -76,13 +76,44 @@ test("a allowlist é por FATIA: o que ainda não foi liberado continua proibido 
   const { CAPACIDADES_OPERACIONAIS, AUTORIZADAS_HOJE } = await B()
   const porNome = new Map(CAPACIDADES_OPERACIONAIS.map((c) => [c.nome, c.fatia]))
 
-  for (const autorizada of ["criarMissao", "transicionar", "emitirLease", "revogarLease"]) {
+  for (const autorizada of ["criarMissao", "transicionar", "emitirLease", "revogarLease", "construirTaskGraph"]) {
     assert.ok(AUTORIZADAS_HOJE.includes(autorizada), `${autorizada} devia estar liberada`)
   }
-  for (const proibida of ["agendarMissao", "missionScheduler", "construirTaskGraph", "drenarMissao", "runMissionLoop"]) {
+  for (const proibida of ["agendarMissao", "missionScheduler", "drenarMissao", "runMissionLoop", "retomarMissao"]) {
     assert.equal(porNome.get(proibida), null, `${proibida} não pode estar liberada ainda`)
     assert.equal(AUTORIZADAS_HOJE.includes(proibida), false)
   }
+})
+
+/**
+ * A LIBERAÇÃO DO S54.4c É ESTRUTURA, NÃO EXECUÇÃO.
+ *
+ * O Task Graph monta, valida, ordena, transiciona nó e serializa. Ele não roda,
+ * não agenda e não retoma — e é isso que este teste fixa. Um grafo que soubesse
+ * executar a si mesmo já seria o scheduler entrando por carona, que é
+ * exatamente o modo de o motor nascer inteiro sem ninguém ter decidido.
+ */
+test("a fatia do Task Graph libera ESTRUTURA — execução e agendamento seguem fechados", async () => {
+  const { CAPACIDADES_OPERACIONAIS } = await B()
+  const porFatia = (f) => CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia === f).map((c) => c.nome).sort()
+
+  assert.deepEqual(porFatia("S54.4c"), [
+    "buildTaskGraph", "construirTaskGraph", "ordemTopologica",
+    "propagarBloqueio", "serializarGrafo", "transicionarNo",
+  ], "a fatia libera exatamente o mínimo previsto — nem um nome a mais")
+
+  for (const execucao of ["agendarMissao", "scheduleMission", "missionScheduler", "missionEngine",
+    "runMissionLoop", "rodarMissao", "retomarMissao", "resumeMission", "drenarMissao", "drainMission"]) {
+    assert.equal(CAPACIDADES_OPERACIONAIS.find((c) => c.nome === execucao).fatia, null,
+      `${execucao} é execução/agendamento e não pode ter sido liberada junto`)
+  }
+})
+
+test("nenhum nome aparece duas vezes na tabela de capacidades", async () => {
+  const { CAPACIDADES_OPERACIONAIS } = await B()
+  const nomes = CAPACIDADES_OPERACIONAIS.map((c) => c.nome)
+  assert.equal(new Set(nomes).size, nomes.length,
+    "nome duplicado com fatias diferentes faria a autorização depender da ordem da lista")
 })
 
 // ── Regra 1: implementação fora do território ──────────────────────────────
