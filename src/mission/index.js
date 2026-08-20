@@ -28,3 +28,18 @@ export {
   CAMPOS_IMUTAVEIS,
   VERSOES_CONHECIDAS,
 } from "./identity.js"
+
+export {
+  // S54.4b — ApprovalLease
+  emitirLease,
+  autorizacaoDaLease,
+  consumirBudget,
+  revogarLease,
+  renovarLease,
+  revokeLease,
+  renewLease,
+  origemDaLinhagem,
+  LEASE_OPERACIONAL_SCHEMA,
+  DIMENSOES_DE_BUDGET,
+  MOTIVOS_DE_NEGACAO,
+} from "./lease.js"
