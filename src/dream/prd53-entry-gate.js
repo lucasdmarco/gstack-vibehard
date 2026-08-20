@@ -26,6 +26,7 @@ import { prd52Readiness, PRD52_EXTERNAL_PENDING } from "./rc-checklist-prd52.js"
 import { prd51Readiness } from "./rc-checklist-prd51.js"
 import { construirMatriz } from "../release/support-matrix.js"
 import { ingerirRelatorios, RELATORIOS_DIR } from "../release/matrix-intake.js"
+import { relatorioDoPrograma } from "./program-completion.js"
 import { statusDosHooksDoCodex } from "../harness/codex-hooks-status.js"
 import { planoDeCertificacao } from "../release/clean-machine-e2e.js"
 import { deriveEngineGates } from "../project-plan/golden-run.js"
@@ -211,6 +212,26 @@ function controleDaLease() {
     : failed(id, src, `invariante enfraquecida: cobertura=${foraDoEscopo}, retomada=${JSON.stringify(v)}`)
 }
 
+/**
+ * QUAIS CRITÉRIOS NASCEM FORA DESTA MÁQUINA.
+ *
+ * Lista FECHADA e curta, e a curadoria é o ponto: um critério declarado externo
+ * deixa de bloquear `local_complete`, então alargar esta lista é alargar o que o
+ * programa seguinte pode começar em cima. Cada um dos três exige um ambiente que
+ * nenhum commit produz — um runner de CI, uma sessão real do Codex, uma máquina
+ * sem GStack instalado.
+ *
+ * O que NÃO entra aqui: qualquer coisa que se resolva escrevendo código. Se dá
+ * para consertar daqui, é local, mesmo que dê trabalho.
+ */
+export const CRITERIOS_EXTERNOS = Object.freeze([
+  "zero_p0_aberto",           // exige sessão real do Codex negando um comando
+  "pacote_cross_os",          // exige run do runtime-compat no runner do GitHub
+  "clean_machine_certificado", // exige máquina/imagem sem GStack instalado
+])
+
+const escopoDoCriterio = (id) => (CRITERIOS_EXTERNOS.includes(id) ? "external" : "local")
+
 /** Artefato exigido que não existe em disco é `unproven`, com o caminho conferido. */
 function criteriosDeArtefato(repoRoot) {
   return ARTEFATOS_DO_EVIDENCE_PACK.map((a) => (existsSync(join(repoRoot, a.path))
@@ -240,12 +261,22 @@ export function prd53EntryGate({ repoRoot = process.cwd(), commit = null, medico
     ...controlesDoPrd52(),
     ...criteriosDeArtefato(repoRoot),
   ]
-  const faltando = criterios.filter((c) => c.state !== "met")
+  const comEscopo = criterios.map((c) => ({ ...c, scope: escopoDoCriterio(c.id) }))
+  const faltando = comEscopo.filter((c) => c.state !== "met")
+  const completion = relatorioDoPrograma({
+    id: "PRD53",
+    localOpen: faltando.filter((c) => c.scope === "local").map((c) => c.id),
+    externalPending: faltando.filter((c) => c.scope === "external").map((c) => c.id),
+  })
   return {
     schemaVersion: PRD53_ENTRY_GATE_SCHEMA,
     entered: faltando.length === 0,
     status: faltando.length === 0 ? "open" : "blocked",
-    criteria: criterios,
+    // S54.4 — o estado do PROGRAMA, que não é a mesma pergunta que `entered`.
+    // `entered` fala da entrada do PRD53; `completion.localComplete` fala do que
+    // ESTE repositório já fechou, e é o que autoriza o PRD54 a começar.
+    completion,
+    criteria: comEscopo,
     missing: faltando,
     // O que fecha cada pendência, já separado por natureza: o que se resolve com
     // código aqui e o que exige o mundo lá fora. Sem essa divisão, uma lista de

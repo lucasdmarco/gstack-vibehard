@@ -1,126 +1,209 @@
-/**
- * PRD54 Sprint 54.0 — o portão de entrada do último programa da fila.
- *
- * Aqui o risco não é o portão ser frouxo; é ele ser DECORATIVO. O PRD54 depende
- * de dois programas que não fecharam, e um gate que apenas repetisse "bloqueado"
- * sem dizer o que falta seria indistinguível de desistência. O que estes testes
- * cobram é que cada bloqueio carregue o roteiro do que medir.
- */
 import test from "node:test"
 import assert from "node:assert/strict"
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import { cleanupTmp } from "./helpers/tmp.js"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
-const imp = (rel) => import(`${pathToFileURL(path.join(repoRoot, rel))}?t=${Date.now()}`)
-const G = () => imp("src/dream/prd54-entry-gate.js")
+const G = () => import(pathToFileURL(path.join(repoRoot, "src", "dream", "prd54-entry-gate.js")).href)
+const DOD = () => import(pathToFileURL(path.join(repoRoot, "src", "dream", "prd54-dod.js")).href)
 
-test("o portão BLOQUEIA e nomeia cada critério do §2", async () => {
+/**
+ * PRD54 — o portão de ENTRADA, reescrito no S54.4.
+ *
+ * O QUE ESTE ARQUIVO PROTEGE, e por que ele mudou de contrato inteiro.
+ *
+ * A versão anterior exigia cinco critérios, dois deles impossíveis ANTES do
+ * programa: `p1_workspace_imutavel_durante_run` pedia que toda MISSÃO fixasse o
+ * snapshot (e o motor de missões é o entregável do PRD54), e `prd53_concluido`
+ * exigia certificação que nasce fora desta máquina. Portão que ninguém pode
+ * atravessar em nenhuma circunstância não é rigor — é ausência de portão.
+ *
+ * Por decisão humana registrada, o §2.2 virou critério de SAÍDA (`prd54-dod.js`,
+ * SEM afrouxar nenhuma invariante) e a entrada passou a exigir só o que precisa
+ * existir para o trabalho começar com segurança.
+ *
+ * O PREÇO DA FLEXIBILIZAÇÃO está no quarto critério, e é ele que a maior parte
+ * deste arquivo cobra: começar com pendência externa aberta só é honesto
+ * enquanto cada pendência estiver escrita, nomeada e rastreável. Sem isso, a
+ * flexibilização vira amnésia.
+ */
+
+test("a entrada exige QUATRO critérios — e o §2.1/§2.2 não estão entre eles", async () => {
   const { prd54EntryGate } = await G()
   const g = prd54EntryGate({ repoRoot, commit: "abc1234" })
-  assert.equal(g.entered, false, "o PRD54 é o último da fila e depende de PRD52 e PRD53 fechados")
-  assert.equal(g.status, "blocked")
-  assert.equal(g.criteria.length, 5)
-  for (const c of g.missing) {
-    assert.ok(c.detail.length > 40, `'${c.id}' bloqueia sem dizer o que falta`)
-    assert.ok(c.source, `'${c.id}' bloqueia sem dizer de onde veio a medição`)
-  }
+  assert.deepEqual(g.criteria.map((c) => c.id), [
+    "schemas_e_validadores_prontos",
+    "prd53_local_complete",
+    "contratos_de_evidencia_estaveis",
+    "blockers_externos_carregados",
+  ])
+  const ids = g.criteria.map((c) => c.id)
+  assert.equal(ids.includes("p0_runtime_windows_lifecycle"), false, "o P0 do §2.1 é cobrado na SAÍDA")
+  assert.equal(ids.includes("p1_workspace_imutavel_durante_run"), false, "o §2.2 é cobrado na SAÍDA")
 })
 
-test("a CADEIA aparece: o PRD54 sabe que o PRD53 nem entrou, e por quê", async () => {
+test("hoje o portão ABRE, e diz que abrir não é certificar", async () => {
   const { prd54EntryGate } = await G()
   const g = prd54EntryGate({ repoRoot, commit: "abc1234" })
-  const p53 = g.criteria.find((c) => c.id === "prd53_concluido")
-  assert.equal(p53.state, "unproven")
-  assert.match(p53.detail, /nem ENTROU/)
-  // O detalhe cita os critérios do PRD53 que faltam — sem isso, fechar o PRD54
-  // pareceria um problema do PRD54.
-  assert.match(p53.detail, /clean_machine_certificado|pacote_cross_os|zero_p0_aberto/)
-})
-
-test("o P0 do §2.1 carrega as OITO provas — bloqueio sem roteiro vira desânimo", async () => {
-  const { prd54EntryGate, PROVAS_DO_P0_RUNTIME } = await G()
-  assert.equal(PROVAS_DO_P0_RUNTIME.length, 8)
-  const g = prd54EntryGate({ repoRoot, commit: "abc1234" })
-  assert.deepEqual(g.p0Checklist, PROVAS_DO_P0_RUNTIME)
-  const p0 = g.criteria.find((c) => c.id === "p0_runtime_windows_lifecycle")
-  assert.equal(p0.state, "unproven")
-  assert.match(p0.detail, /taskkill .T .F. isolado NÃO satisfaz/,
-    "o §2.1 exclui a solução óbvia por escrito, e o critério precisa repetir isso")
+  assert.equal(g.entered, true)
+  assert.equal(g.status, "open")
+  assert.match(g.note, /COMEÇAR/, "a nota precisa separar começar de estar pronto")
+  assert.match(g.note, /fully_validated/, "e precisa nomear o que rege a certificação")
 })
 
 /**
- * S54.2 — a lista do portão é DERIVADA do ledger, e não uma segunda cópia.
- *
- * Enquanto eram duas listas, a decorativa continuaria parecendo certa depois que
- * a outra mudasse. É o modo de falha mais silencioso que existe num gate.
+ * O predecessor entra por `local_complete`, NUNCA por `fully_validated`. Exigir
+ * certificação aqui era o ciclo: o PRD53 só certifica com máquina limpa e sessão
+ * real do Codex, e nenhuma das duas se resolve escrevendo código.
  */
-test("o roteiro do P0 é o MESMO do ledger — uma fonte, não duas", async () => {
-  const { PROVAS_DO_P0_RUNTIME } = await G()
-  const { PROVAS_DO_P0 } = await import(
-    pathToFileURL(path.join(repoRoot, "src", "runtime", "lifecycle-proof-ledger.js")).href
-  )
-  assert.deepEqual(PROVAS_DO_P0_RUNTIME, PROVAS_DO_P0.map((p) => p.titulo))
+test("o predecessor entra por `local_complete` — certificação não é pré-requisito de começar", async () => {
+  const { prd54EntryGate } = await G()
+  const c = prd54EntryGate({ repoRoot, commit: "abc1234" }).criteria.find((x) => x.id === "prd53_local_complete")
+  assert.equal(c.state, "met")
+  assert.match(c.detail, /external_evidence_pending|local_complete/,
+    "o estado real do PRD53 precisa aparecer, não só o veredito")
 })
+
+test("a dívida externa VIAJA no relatório de quem abriu o portão", async () => {
+  const { prd54EntryGate } = await G()
+  const g = prd54EntryGate({ repoRoot, commit: "abc1234" })
+  assert.ok(Array.isArray(g.externalPending))
+  assert.ok(g.externalPending.length > 0, "hoje há pendência externa, e ela não pode sumir do relatório")
+  assert.equal(g.predecessorState, "external_evidence_pending")
+})
+
+// ── O quarto critério: o preço da flexibilização ───────────────────────────
 
 /**
- * O QUE MUDOU NO S54.2, e por que este teste foi reescrito.
+ * O CONTROLE NEGATIVO MAIS IMPORTANTE DO ARQUIVO.
  *
- * A versão anterior afirmava que o veredito "não pode depender de estado do
- * repositório, porque nenhuma das oito provas está no repositório". Isso era
- * verdade quando nenhuma existia e deixou de ser: seis fecharam com teste
- * executável, e o critério passou a ser DERIVADO da evidência em disco.
- *
- * O invariante que sobrevive — e que é o que realmente importa — é outro: o P0
- * não fecha enquanto houver prova aberta OU externa. `external` não é `proved`,
- * e é essa recusa que impede o P0 de fechar por conveniência quando o que falta
- * é uma máquina que ninguém tem.
+ * Sem o runbook, o portão tem de RECUSAR. Começar com pendência externa que
+ * ninguém escreveu é começar esquecendo — e a dívida some da vista até alguém
+ * tropeçar nela num release.
  */
-test("o P0 só fecha com as OITO provadas — aberta ou externa bloqueia", async () => {
-  const { prd54EntryGate } = await G()
-  const { ledgerDoP0Runtime } = await import(
-    pathToFileURL(path.join(repoRoot, "src", "runtime", "lifecycle-proof-ledger.js")).href
-  )
-  const l = ledgerDoP0Runtime({ repoRoot })
-  const p0 = prd54EntryGate({ repoRoot, commit: "abc1234" }).criteria.find((c) => c.id === "p0_runtime_windows_lifecycle")
-
-  assert.equal(l.complete, false, "hoje o ledger não fecha")
-  assert.equal(p0.state, "unproven", "e o critério acompanha o ledger, em vez de afirmar por conta própria")
-  assert.ok(l.proved.length > 0, "o critério agora REFLETE provas reais — não é mais constante")
-  assert.match(p0.detail, new RegExp(`${l.proved.length}/${l.total} provas fechadas`),
-    "o detalhe precisa dizer quanto já fechou, senão o bloqueio não informa progresso")
-  for (const aberta of [...l.unproved, ...l.external]) {
-    assert.ok(p0.detail.includes(aberta), `o critério não nomeia a prova aberta '${aberta}'`)
-  }
-})
-
-test("o P1 do §2.2 declara honestamente que ainda não há o que medir", async () => {
-  const { prd54EntryGate } = await G()
-  const p1 = prd54EntryGate({ repoRoot, commit: "abc1234" }).criteria.find((c) => c.id === "p1_workspace_imutavel_durante_run")
-  assert.equal(p1.state, "unproven")
-  assert.match(p1.detail, /workspaceSnapshotHash/)
-  assert.match(p1.detail, /não há o que medir ainda/,
-    "sem missão no produto, dizer `failed` acusaria um defeito que não existe")
-})
-
-test("nenhum estado sai do vocabulário e nada nasce `met` por omissão", async () => {
-  const { prd54EntryGate, ESTADOS_DO_CRITERIO } = await G()
-  const g = prd54EntryGate({ repoRoot, commit: "abc1234" })
-  for (const c of g.criteria) assert.ok(ESTADOS_DO_CRITERIO.includes(c.state))
-  assert.equal(g.criteria.filter((c) => c.state === "met").length, 0,
-    "hoje NENHUM critério do §2 está provado — e o portão diz isso sem rodeio")
-})
-
-test("o portão é READ-ONLY: contra raiz vazia não cria o pack que exige", async () => {
-  const { prd54EntryGate, EVIDENCE_PACK_PRD53 } = await G()
-  const { existsSync } = await import("node:fs")
-  const { mkdtemp } = await import("node:fs/promises")
-  const { tmpdir } = await import("node:os")
-  const { cleanupTmp } = await imp("tests/helpers/tmp.js")
-  const vazio = await mkdtemp(path.join(tmpdir(), "gstack-g54-"))
+test("CONTROLE NEGATIVO: blocker externo FORA do runbook fecha o portão", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-p54-"))
   try {
-    assert.equal(prd54EntryGate({ repoRoot: vazio, commit: "abc1234" }).entered, false)
-    assert.equal(existsSync(path.join(vazio, EVIDENCE_PACK_PRD53)), false,
-      "medir não pode fabricar a evidência que se está medindo")
-  } finally { cleanupTmp(vazio) }
+    mkdirSync(path.join(dir, ".gstack", "evidence"), { recursive: true }) // sem runbook
+
+    const { prd54EntryGate } = await G()
+    const g = prd54EntryGate({ repoRoot: dir, commit: "abc1234" })
+    const c = g.criteria.find((x) => x.id === "blockers_externos_carregados")
+    assert.equal(c.state, "unproven", "sem runbook, entrar seria começar esquecendo")
+    assert.equal(g.entered, false)
+  } finally { cleanupTmp(dir) }
+})
+
+test("CONTROLE NEGATIVO: runbook que NÃO cobre um blocker aberto fecha o portão", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-p54-"))
+  try {
+    mkdirSync(path.join(dir, ".gstack", "evidence"), { recursive: true })
+    // Runbook presente, mas cobrindo OUTRA coisa — o caso realista de decadência.
+    writeFileSync(path.join(dir, ".gstack", "evidence", "external-pending.json"),
+      JSON.stringify({ pending: [{ id: "algo", closes: "criterio_que_nao_existe" }] }))
+
+    const { prd54EntryGate } = await G()
+    const c = prd54EntryGate({ repoRoot: dir, commit: "abc1234" }).criteria
+      .find((x) => x.id === "blockers_externos_carregados")
+    assert.equal(c.state, "unproven")
+    assert.match(c.detail, /SEM entrada no runbook/, "o critério precisa NOMEAR o blocker órfão")
+  } finally { cleanupTmp(dir) }
+})
+
+// ── Schemas e contratos ────────────────────────────────────────────────────
+
+/**
+ * Validador que aceita tudo é pior que validador nenhum, porque produz
+ * confiança. O critério não pergunta se a função existe — pergunta se ela
+ * REPROVA entrada vazia.
+ */
+test("os validadores são exercitados, não apenas importados", async () => {
+  const { prd54EntryGate } = await G()
+  const c = prd54EntryGate({ repoRoot, commit: "abc1234" }).criteria
+    .find((x) => x.id === "schemas_e_validadores_prontos")
+  assert.equal(c.state, "met")
+  assert.match(c.detail, /REPROVANDO/, "o detalhe precisa dizer que houve exercício, não presença")
+})
+
+/**
+ * As fixtures são MÍNIMAS de propósito. A primeira versão destes controles
+ * copiava `src/` e `.gstack/` inteiros para um tmpdir — teste que custa isso
+ * acaba desligado, e controle negativo desligado é o mesmo que não existir. O
+ * gate lê o `audit` do repositório REAL (nenhum chamador passa `root`), então o
+ * tmpdir só precisa conter o que o critério sob teste lê.
+ */
+test("CONTROLE NEGATIVO: contrato sem `schemaVersion` derruba o critério", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-p54-"))
+  try {
+    const { CONTRATOS_DE_EVIDENCIA, prd54EntryGate } = await G()
+    // Só os cinco contratos: quatro versionados e UM despido da versão. Contrato
+    // sem `schemaVersion` muda em silêncio e leva a evidência antiga junto.
+    for (const contrato of CONTRATOS_DE_EVIDENCIA) {
+      const alvo = path.join(dir, contrato.path)
+      mkdirSync(path.dirname(alvo), { recursive: true })
+      writeFileSync(alvo, contrato.id === "workspace-snapshot" ? "export const nada = 1\n" : 'export const X_SCHEMA = "v1"\n')
+    }
+
+    const c = prd54EntryGate({ repoRoot: dir, commit: "abc1234" }).criteria
+      .find((x) => x.id === "contratos_de_evidencia_estaveis")
+    assert.equal(c.state, "unproven")
+    assert.match(c.detail, /workspace-snapshot/)
+    assert.match(c.detail, /schemaVersion/, "o motivo precisa dizer O QUE falta, não só qual arquivo")
+  } finally { cleanupTmp(dir) }
+})
+
+test("nenhum estado sai do vocabulário", async () => {
+  const { prd54EntryGate, ESTADOS_DO_CRITERIO } = await G()
+  for (const c of prd54EntryGate({ repoRoot, commit: "abc1234" }).criteria) {
+    assert.ok(ESTADOS_DO_CRITERIO.includes(c.state), `estado fora do vocabulário: ${c.state}`)
+  }
+})
+
+test("o portão é READ-ONLY: não cria nada no repositório que audita", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-p54-ro-"))
+  try {
+    const { prd54EntryGate } = await G()
+    prd54EntryGate({ repoRoot: dir, commit: "abc1234" })
+    const { readdirSync } = await import("node:fs")
+    assert.deepEqual(readdirSync(dir), [], "um portão que escreve deixa de ser observação")
+  } finally { cleanupTmp(dir) }
+})
+
+// ── A saída, que é onde o §2.1 e o §2.2 passaram a ser cobrados ────────────
+
+/**
+ * MUDAR DE LUGAR NÃO É AFROUXAR. O §2.2 eram duas frases no critério de entrada;
+ * viraram cinco obrigações no DoD, cada uma com o que a reprova.
+ */
+test("o §2.2 virou CINCO obrigações no DoD, e nenhuma está fechada hoje", async () => {
+  const { dodDoPrd54, OBRIGACOES_DO_22 } = await DOD()
+  assert.equal(OBRIGACOES_DO_22.length, 5)
+  for (const o of OBRIGACOES_DO_22) {
+    assert.ok(o.exige && o.exige.length > 15, `${o.id} sem obrigação legível`)
+    assert.ok(o.reprovaQuando && o.reprovaQuando.length > 15, `${o.id} não diz o que a REPROVA`)
+  }
+  const d = dodDoPrd54({ repoRoot })
+  assert.equal(d.completion.localComplete, false, "o motor de missões ainda não existe")
+  assert.equal(d.completion.state, "in_progress")
+})
+
+test("`drift_bloqueia_promocao` é `partial` — detecção provada, consequência não", async () => {
+  const { dodDoPrd54 } = await DOD()
+  const o = dodDoPrd54({ repoRoot }).obrigacoes22.find((x) => x.id === "drift_bloqueia_promocao")
+  assert.equal(o.state, "partial", "meia obrigação cumprida é obrigação aberta")
+  assert.match(o.missing[0], /recusar promoção/)
+})
+
+test("a certificação continua exigindo TUDO — e é separada do trabalho local", async () => {
+  const { dodDoPrd54, EXIGENCIAS_DE_CERTIFICACAO } = await DOD()
+  const ids = EXIGENCIAS_DE_CERTIFICACAO.map((e) => e.id)
+  for (const esperado of ["ci_final_no_sha_candidato", "clean_machine", "enforcement_real", "token_npm_rotacionado", "evidence_pack_final"]) {
+    assert.ok(ids.includes(esperado), `certificação sem \`${esperado}\``)
+  }
+  const d = dodDoPrd54({ repoRoot })
+  assert.equal(d.completion.fullyValidated, false)
+  assert.equal(d.certificacoes.every((c) => c.closed === false), true, "nenhuma certificação está fechada")
 })

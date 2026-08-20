@@ -1,29 +1,46 @@
 /**
- * Portão de ENTRADA do PRD54 (Sprint 54.0).
+ * Portão de ENTRADA do PRD54 — reescrito no S54.4.
  *
- * Mesmo desenho do portão do PRD53, mesma disciplina, e por um motivo que não é
- * simetria estética: o §2 do PRD54 diz "retorna `blocked` se qualquer item
- * abaixo não estiver provado NO MESMO COMMIT". Um portão que aceitasse prova de
- * outro commit — ou nenhuma — deixaria o programa mais pesado do repositório
- * começar sobre o vazio.
+ * O QUE ESTAVA ERRADO. A primeira versão espelhava o portão do PRD53 e exigia
+ * cinco coisas, duas delas impossíveis de satisfazer ANTES do programa:
  *
- * O que este portão tem a mais é o §2.1: um P0 de runtime Windows que a
- * auditoria REPRODUZIU (stop com `access_denied`, processo sobrevivendo ao
- * supervisor, porta e log presos, cleanup em `EBUSY`). O §2.1 lista oito provas
- * exigidas e diz, textualmente, que `taskkill /T /F` isolado não satisfaz o
- * contrato. Nenhuma delas se prova por leitura de código — todas exigem
- * execução, e várias exigem 20 execuções.
+ *   • `p1_workspace_imutavel_durante_run` pedia que toda MISSÃO fixasse
+ *     `sourceCommit` e `workspaceSnapshotHash` — e o motor de missões é o
+ *     entregável do PRD54. Um portão de entrada que exige o próprio entregável
+ *     nunca abre. Na prática, isso não é um portão rigoroso: é a ausência de
+ *     portão, porque ninguém pode passar por ele em nenhuma circunstância.
  *
- * Por isso o critério do P0 nasce `unproven` e assim fica: declarar `met` porque
- * o supervisor "parece" ter ownership seria exatamente o tipo de afirmação que o
- * PRD52 passou um programa inteiro removendo deste repositório.
+ *   • `prd53_concluido` exigia o PRD53 CERTIFICADO, e a certificação do PRD53
+ *     depende de evidência que nasce fora desta máquina (run de CI cross-OS,
+ *     sessão real do Codex, imagem limpa). Programa parado esperando máquina que
+ *     ninguém tem.
+ *
+ * A DECISÃO (humana, registrada): o §2.2 vira critério de SAÍDA — DoD do PRD54,
+ * em `prd54-dod.js`, SEM afrouxar nenhuma invariante —, e a entrada passa a
+ * exigir só o que precisa existir para o trabalho começar com segurança:
+ *
+ *   1. schemas e validadores prontos;
+ *   2. PRD53 em `local_complete`;
+ *   3. contratos de evidência estáveis;
+ *   4. blockers externos EXPLICITAMENTE carregados.
+ *
+ * O item 4 é o que impede a flexibilização de virar amnésia. Começar com
+ * pendência externa aberta só é honesto enquanto a pendência estiver escrita,
+ * nomeada e rastreável — e este portão RECUSA a entrada se algum blocker externo
+ * não estiver no runbook.
+ *
+ * O que a entrada NÃO afirma: que o produto está certificado. Isso é
+ * `fully_validated`, continua exigindo tudo, e é o que rege o release.
  */
 
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { prd53EntryGate } from "./prd53-entry-gate.js"
-import { prd52Readiness } from "./rc-checklist-prd52.js"
-import { ledgerDoP0Runtime, PROVAS_DO_P0 } from "../runtime/lifecycle-proof-ledger.js"
+import { prd53EntryGate, CRITERIOS_EXTERNOS } from "./prd53-entry-gate.js"
+import { alcanca } from "./program-completion.js"
+import { PROVAS_DO_P0 } from "../runtime/lifecycle-proof-ledger.js"
+import { EXTERNAL_PENDING_PATH } from "../release/external-pending.js"
+import { problemasDaLease, problemasDoCheckpoint, problemasDaObservacaoDeUso } from "../meta/mission-schemas.js"
+import { problemasDaCelula } from "../meta/prd52-schemas.js"
 
 export const PRD54_ENTRY_GATE_SCHEMA = "gstack.prd54.entry-gate.v1"
 
@@ -33,85 +50,140 @@ const criterio = (id, source, estado, detalhe) => ({ id, source, state: estado, 
 const met = (id, source, d) => criterio(id, source, "met", d)
 const unproven = (id, source, d) => criterio(id, source, "unproven", d)
 
-/**
- * As OITO provas que o §2.1 exige do lifecycle de runtime no Windows.
- *
- * Ficam nomeadas aqui e não em prosa porque cada uma é um experimento distinto:
- * quem for fechar o P0 precisa saber o que medir, e "o supervisor funciona" não
- * é mensurável. A lista é o roteiro.
- */
-/**
- * DERIVADO do ledger, e não uma segunda lista (S54.2).
- *
- * Até aqui as oito provas estavam escritas em dois lugares: aqui, em prosa, e no
- * ledger, com evidência. Duas fontes sobre a mesma coisa é o defeito que este
- * repositório passou o PRD52 removendo dos outros lugares — e o modo de falha é
- * silencioso, porque a lista decorativa continua parecendo certa depois que a
- * outra muda.
- */
+/** As oito provas do §2.1, DERIVADAS do ledger — nunca uma segunda lista. */
 export const PROVAS_DO_P0_RUNTIME = Object.freeze(PROVAS_DO_P0.map((p) => p.titulo))
 
-/** O artefato que o §17 exige do Sprint 54.0 — evidence pack do PRD53. */
+/** O artefato que o §17 exige do fechamento do PRD53 — cobrado na SAÍDA, não aqui. */
 export const EVIDENCE_PACK_PRD53 = join(".gstack", "evidence", "prd53-final.json")
 
+// ── 1. Schemas e validadores ────────────────────────────────────────────────
+
 /**
- * O P0 do §2.1, DERIVADO do ledger de provas (S54.2).
+ * Os validadores existem E REPROVAM.
  *
- * Este critério nasceu `unproven` por CONSTANTE, com as oito provas em prosa.
- * Estava certo enquanto nenhuma existia, e passou a estar errado no instante em
- * que a primeira fechou: constante não muda quando o produto melhora, só quando
- * alguém lembra de editá-la — e "alguém lembra" é o mecanismo que o PRD52 passou
- * um programa inteiro tirando dos gates.
- *
- * Agora cada prova aponta para um teste conferido em disco, e o critério só vira
- * `met` com as OITO `proved`. `external` NÃO conta: as condições de shell
- * restrito e CI da prova 8 não se inferem da que rodou em Windows normal.
+ * Não basta a função estar exportada: um validador que aceita tudo é pior que
+ * validador nenhum, porque produz confiança. Cada um é exercitado aqui com uma
+ * entrada que DEVE cair — se algum aceitar, o critério falha.
  */
-function criterioP0Runtime(repoRoot) {
-  const l = ledgerDoP0Runtime({ repoRoot })
-  if (l.complete) return met("p0_runtime_windows_lifecycle", "lifecycle-proof-ledger", `as ${l.total} provas do §2.1 têm evidência executável`)
-  return unproven("p0_runtime_windows_lifecycle", "lifecycle-proof-ledger",
-    `${l.proved.length}/${l.total} provas fechadas. Sem evidência: ${l.unproved.join(", ") || "nenhuma"}. Dependentes de ambiente externo: ${l.external.join(", ") || "nenhuma"}. O §2.1 é explícito: \`taskkill /T /F\` isolado NÃO satisfaz o contrato.`)
+const CONTROLES_DE_SCHEMA = Object.freeze([
+  { nome: "lease", roda: () => problemasDaLease({}) },
+  { nome: "checkpoint", roda: () => problemasDoCheckpoint({}) },
+  { nome: "uso", roda: () => problemasDaObservacaoDeUso({}) },
+  { nome: "célula §26.3", roda: () => problemasDaCelula({}) },
+])
+
+function criterioSchemas() {
+  const mudos = CONTROLES_DE_SCHEMA.filter((c) => seguro(c.roda).length === 0).map((c) => c.nome)
+  return mudos.length === 0
+    ? met("schemas_e_validadores_prontos", "mission-schemas + prd52-schemas",
+      `${CONTROLES_DE_SCHEMA.length} validadores presentes e REPROVANDO entrada vazia`)
+    : unproven("schemas_e_validadores_prontos", "mission-schemas + prd52-schemas",
+      `validador que aceita entrada vazia (aceita tudo, não valida nada): ${mudos.join(", ")}`)
 }
 
-/** O P1 do §2.2: run não observa workspace mudando por baixo. */
-function criterioP1Workspace() {
-  return unproven("p1_workspace_imutavel_durante_run", "prd54 §2.2",
-    "toda missão precisa fixar `sourceCommit`, `workspaceSnapshotHash` e paths observados, e produzir `workspace_changed` + checkpoint quando o workspace mudar. Não há missão no produto (o motor é deste PRD), então não há o que medir ainda.")
+/** Validador que LANÇA também não valida — o erro vira problema, não exceção. */
+function seguro(fn) {
+  try { return fn() } catch (e) { return [`lançou: ${String(e.message || e).slice(0, 80)}`] }
 }
 
-/** Os predecessores: o §2 exige PRD52 E PRD53 concluídos, com packs rastreados. */
-function criteriosDosPredecessores({ repoRoot, commit }) {
-  const p53 = prd53EntryGate({ repoRoot, commit })
-  const p52 = prd52Readiness(undefined, { repoRoot, commit })
-  return [
-    p52.fullyValidated
-      ? met("prd52_concluido", "rc-checklist-prd52", "PRD52 com validação completa")
-      : unproven("prd52_concluido", "rc-checklist-prd52",
-        `PRD52 ready=${p52.ready} mas fullyValidated=false — ${p52.counts.externalPending} pendência(s) externa(s)`),
-    p53.entered
-      ? met("prd53_concluido", "prd53-entry-gate", "PRD53 entrou e concluiu")
-      : unproven("prd53_concluido", "prd53-entry-gate",
-        `o PRD53 nem ENTROU: ${p53.missing.length} critério(s) de entrada faltando (${p53.missing.map((m) => m.id).join(", ")})`),
-    existsSync(join(repoRoot, EVIDENCE_PACK_PRD53))
-      ? met("evidence_pack_prd53", "disco", `${EVIDENCE_PACK_PRD53} presente`)
-      : unproven("evidence_pack_prd53", "disco",
-        `ausente: ${EVIDENCE_PACK_PRD53} — o §17 exige o pack do PRD53, e o PRD53 não terminou`),
-  ]
+// ── 2. PRD53 local_complete ─────────────────────────────────────────────────
+
+/**
+ * O predecessor terminou O QUE CONTROLA — não "está certificado".
+ *
+ * `local_complete` é o degrau exato: tudo o que este repositório pode fechar
+ * está fechado e provado neste commit. Exigir `fully_validated` aqui era o ciclo
+ * que travava o programa; aceitar menos que `local_complete` deixaria o PRD54
+ * construir sobre trabalho inacabado.
+ */
+function criterioPredecessor(p53) {
+  const c = p53.completion
+  return alcanca(c.state, "local_complete")
+    ? met("prd53_local_complete", "prd53-entry-gate", `PRD53 em \`${c.state}\` — nada local em aberto`)
+    : unproven("prd53_local_complete", "prd53-entry-gate", `PRD53 em \`${c.state}\`: ${c.reason}`)
+}
+
+// ── 3. Contratos de evidência ───────────────────────────────────────────────
+
+/**
+ * Os contratos que o PRD54 vai PRODUZIR evidência contra precisam estar
+ * estáveis antes da primeira missão existir.
+ *
+ * Estável aqui significa versionado por schema: um `schemaVersion` declarado é o
+ * que permite dizer, depois, que a evidência de hoje ainda é legível. Contrato
+ * sem versão muda em silêncio e leva a evidência antiga junto.
+ */
+export const CONTRATOS_DE_EVIDENCIA = Object.freeze([
+  { id: "mission-schemas", path: join("src", "meta", "mission-schemas.js") },
+  { id: "prd52-schemas", path: join("src", "meta", "prd52-schemas.js") },
+  { id: "claim-receipt", path: join("src", "dream", "claim-receipt.js") },
+  { id: "workspace-snapshot", path: join("src", "runtime", "workspace-snapshot.js") },
+  { id: "lifecycle-proof-ledger", path: join("src", "runtime", "lifecycle-proof-ledger.js") },
+])
+
+function criterioContratos(repoRoot) {
+  const quebrados = CONTRATOS_DE_EVIDENCIA
+    .map((c) => ({ id: c.id, problema: problemaDoContrato(repoRoot, c) }))
+    .filter((c) => c.problema)
+  return quebrados.length === 0
+    ? met("contratos_de_evidencia_estaveis", "disco", `${CONTRATOS_DE_EVIDENCIA.length} contratos presentes e versionados`)
+    : unproven("contratos_de_evidencia_estaveis", "disco",
+      quebrados.map((c) => `${c.id}: ${c.problema}`).join("; "))
+}
+
+function problemaDoContrato(repoRoot, contrato) {
+  const abs = join(repoRoot, contrato.path)
+  if (!existsSync(abs)) return "ausente"
+  const corpo = ler(abs)
+  return /schemaVersion|_SCHEMA\s*=/.test(corpo) ? null : "sem `schemaVersion` declarado"
+}
+
+const ler = (p) => { try { return readFileSync(p, "utf-8") } catch { return "" } }
+
+// ── 4. Blockers externos carregados ─────────────────────────────────────────
+
+/**
+ * TODO blocker externo precisa estar no runbook, nomeado.
+ *
+ * Este é o critério que paga o preço de começar com pendência aberta. Sem ele, a
+ * flexibilização do §2 viraria amnésia: o programa começaria e a dívida externa
+ * sumiria da vista até alguém tropeçar nela num release. Com ele, entrar exige
+ * ter escrito o que ainda falta e como se fecha.
+ */
+function criterioBlockersCarregados(repoRoot, p53) {
+  const abertos = p53.completion.externalPending
+  if (abertos.length === 0) return met("blockers_externos_carregados", EXTERNAL_PENDING_PATH, "nenhum blocker externo aberto")
+
+  const runbook = lerRunbook(repoRoot)
+  if (!runbook) return unproven("blockers_externos_carregados", EXTERNAL_PENDING_PATH, `runbook ausente em ${EXTERNAL_PENDING_PATH}, e há ${abertos.length} blocker(s) externo(s) aberto(s)`)
+
+  const cobertos = new Set((runbook.pending || []).map((p) => p.closes))
+  const orfaos = abertos.filter((id) => !cobertos.has(id))
+  return orfaos.length === 0
+    ? met("blockers_externos_carregados", EXTERNAL_PENDING_PATH,
+      `${abertos.length} blocker(s) externo(s) aberto(s), todos com passo e recibo no runbook`)
+    : unproven("blockers_externos_carregados", EXTERNAL_PENDING_PATH,
+      `blocker externo SEM entrada no runbook: ${orfaos.join(", ")} — começar assim é começar esquecendo`)
+}
+
+function lerRunbook(repoRoot) {
+  try { return JSON.parse(readFileSync(join(repoRoot, EXTERNAL_PENDING_PATH), "utf-8")) } catch { return null }
 }
 
 /**
  * O portão. Nada aqui executa, escreve ou promove.
  *
- * `entered` exige TODOS `met`, e hoje nenhum dos cinco está — o que é o
- * resultado correto: o PRD54 é o último da fila e depende de dois programas que
- * ainda não fecharam.
+ * `entered` exige TODOS `met`. O que ele autoriza é COMEÇAR — nunca declarar
+ * pronto. As provas do §2.1 e do §2.2 vivem no DoD (`prd54-dod.js`) e são
+ * cobradas na saída, que é onde o §2 do PRD54 realmente as quer.
  */
 export function prd54EntryGate({ repoRoot = process.cwd(), commit = null } = {}) {
+  const p53 = prd53EntryGate({ repoRoot, commit })
   const criterios = [
-    ...criteriosDosPredecessores({ repoRoot, commit }),
-    criterioP0Runtime(repoRoot),
-    criterioP1Workspace(),
+    criterioSchemas(),
+    criterioPredecessor(p53),
+    criterioContratos(repoRoot),
+    criterioBlockersCarregados(repoRoot, p53),
   ]
   const faltando = criterios.filter((c) => c.state !== "met")
   return {
@@ -121,8 +193,15 @@ export function prd54EntryGate({ repoRoot = process.cwd(), commit = null } = {})
     criteria: criterios,
     missing: faltando,
     p0Checklist: PROVAS_DO_P0_RUNTIME,
+    // A dívida externa viaja no relatório do portão, e não só no DoD: quem lê
+    // "pode começar" precisa ler junto o que continua faltando para certificar.
+    externalPending: p53.completion.externalPending,
+    predecessorState: p53.completion.state,
     note: faltando.length === 0
-      ? "critérios do §2 comprovados: o PRD54 pode começar"
-      : "PRD54 BLOQUEADO na entrada (§2) — o programa é o último da fila e depende de PRD52 e PRD53 fechados",
+      ? "entrada do §2 comprovada: o PRD54 pode COMEÇAR — certificação segue exigindo `fully_validated`"
+      : "PRD54 BLOQUEADO na entrada (§2)",
   }
 }
+
+/** Nomes exportados de `CRITERIOS_EXTERNOS` reusados por quem audita a fronteira. */
+export { CRITERIOS_EXTERNOS }

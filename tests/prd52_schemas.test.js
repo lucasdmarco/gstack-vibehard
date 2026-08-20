@@ -396,9 +396,9 @@ test("os consumidores do §26 são exatamente os declarados", async () => {
   // CI. É o consumo certo — a célula nasce de dado externo, e o §26.3 é quem
   // diz o que uma célula precisa ter para ser levada a sério.
   assert.deepEqual(consumidoresDe("prd52-schemas.js"),
-    ["src/dream/claim-reconciler.js", "src/release/clean-machine-e2e.js",
-      "src/release/matrix-intake.js", "src/release/support-matrix.js",
-      "src/tools/readiness-freshness.js"],
+    ["src/dream/claim-reconciler.js", "src/dream/prd54-entry-gate.js",
+      "src/release/clean-machine-e2e.js", "src/release/matrix-intake.js",
+      "src/release/support-matrix.js", "src/tools/readiness-freshness.js"],
     "consumidor novo do §26 entra por decisão, não por carona")
 })
 
@@ -429,6 +429,14 @@ const CONSUMIDORES_AUTORIZADOS_DO_25 = Object.freeze([
   // provar que as invariantes seguem de pé. Não agenda, não executa, não renova
   // e não revoga — nada do que define o motor.
   "src/dream/prd53-entry-gate.js",
+  // S54.4, e a revisão é esta linha. O portão de ENTRADA do PRD54 chama
+  // `problemasDaLease`/`problemasDoCheckpoint`/`problemasDaObservacaoDeUso` com
+  // objeto VAZIO, e exige que os três REPROVEM. É o oposto de usar o motor: ele
+  // não constrói lease nenhuma, não persiste nada e descarta o resultado — só
+  // verifica que os validadores ainda mordem antes de autorizar o programa a
+  // começar. Validador que aceita tudo é pior que validador nenhum, porque
+  // produz confiança.
+  "src/dream/prd54-entry-gate.js",
 ])
 
 test("o §25 (missão) segue sem MOTOR: os consumidores são fechados e não exportam capacidade do PRD54", async () => {
