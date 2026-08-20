@@ -403,9 +403,13 @@ test("os consumidores do §26 são exatamente os declarados", async () => {
 })
 
 /**
- * O §25 não tem MOTOR, e é isso que a decisão humana registrou: o PRD52 possui
- * os schemas e as invariantes da missão; motor, scheduler e lifecycle são do
- * PRD54. **O PRD52 não implementa loop autônomo.**
+ * O §25 CONTINUA SENDO SÓ SCHEMA — e o motor agora existe, num lugar só.
+ *
+ * A decisão humana registrada no S54.4b-guard mudou o que esta guarda prova. Ela
+ * garantia que o motor NÃO EXISTISSE; agora garante que ele exista APENAS em
+ * `src/mission/**`, atrás de uma fachada, com cada capacidade liberada por
+ * fatia. O que não mudou é o dono dos schemas: o §25 é do PRD52, e quem consome
+ * daqui entra por decisão registrada.
  *
  * A primeira versão desta guarda exigia ZERO consumidores — uma procuração para
  * "zero motor". A procuração quebrou no S53.0.1, quando o portão de entrada do
@@ -439,13 +443,14 @@ const CONSUMIDORES_AUTORIZADOS_DO_25 = Object.freeze([
   "src/dream/prd54-entry-gate.js",
 ])
 
-test("o §25 (missão) segue sem MOTOR: os consumidores são fechados e não exportam capacidade do PRD54", async () => {
+test("o §25 é SÓ schema: consumidores fechados, e o motor só no território autorizado", async () => {
   const consumidores = consumidoresDe("mission-schemas.js")
   assert.deepEqual(consumidores, CONSUMIDORES_AUTORIZADOS_DO_25,
     "consumidor do §25 entra por decisão registrada, nunca por carona")
 
-  const { EXPORTS_DO_PRD54, violacoesDaFronteira } = await imp("src/meta/prd52-boundaries.js")
+  const { EXPORTS_DO_PRD54, violacoesDaFronteira, TERRITORIO_DO_MOTOR } = await imp("src/meta/prd52-boundaries.js")
   assert.ok(EXPORTS_DO_PRD54.length > 0)
+  assert.equal(TERRITORIO_DO_MOTOR, "src/mission/")
   assert.deepEqual(violacoesDaFronteira(repoRoot), [],
-    "nenhum consumidor do §25 pode exportar motor, scheduler, renovação ou revogação")
+    `capacidade operacional do PRD54 fora de ${TERRITORIO_DO_MOTOR}, ou schema do §25 duplicado dentro dele`)
 })

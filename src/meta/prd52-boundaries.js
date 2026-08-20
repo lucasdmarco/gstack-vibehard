@@ -1,31 +1,37 @@
 /**
- * A FRONTEIRA entre PRD52, PRD53 e PRD54 (S52.G) — interface, não implementação.
+ * A FRONTEIRA entre PRD52, PRD53 e PRD54 — agora TERRITORIAL (S54.4b-guard).
  *
- * A divisão é decisão humana registrada, e existe porque os três programas
- * tratam da mesma missão autônoma por ângulos que não podem se misturar:
+ * O QUE ESTA GUARDA PROVAVA, E O QUE ELA PROVA AGORA. Ela nasceu no S52.G para
+ * garantir que o PRD52 não escrevesse o motor autônomo por carona: os schemas do
+ * §25 estavam prontos, e construir o motor em cima deles era a coisa mais natural
+ * do mundo — e seria o PRD54 começando sem ninguém ter decidido que começou.
  *
- *   PRD52 — schemas, invariantes e validação FAIL-CLOSED. Descreve o que uma
- *           lease, um checkpoint e uma observação de uso PRECISAM ser.
- *   PRD53 — avaliação adversarial e critérios de promoção. Decide se algo é bom
- *           o bastante para ser promovido.
- *   PRD54 — motor, scheduler, lifecycle, renovação, revogação e recovery.
- *           Executa.
+ * O PRD54 começou, por decisão registrada. A guarda deixa de provar "o motor não
+ * existe" e passa a provar "o motor só existe no território autorizado". A
+ * exigência não afrouxou: antes bastava não haver motor em lugar nenhum; agora é
+ * preciso que ele esteja num lugar só, que a porta seja uma só, e que cada
+ * capacidade tenha sido liberada por fatia.
  *
- * **O PRD52 não implementa loop autônomo.** Escrito assim, no imperativo, porque
- * a tentação é concreta: os schemas do §25 estão prontos e escrever o motor em
- * cima deles é a coisa mais natural do mundo. Seria também o modo de o PRD54
- * começar sem ninguém ter decidido que começou — e um motor autônomo nascido de
- * carona é exatamente o que ninguém quer descobrir depois.
+ * O CONTRATO, em cinco linhas:
  *
- * O que este módulo faz é tornar a fronteira VERIFICÁVEL. Ela não é um acordo
- * escrito num plano que ninguém relê: é uma lista de capacidades proibidas nesta
- * fase, conferida contra o código.
+ *   1. `src/mission/**` é o ÚNICO território do runtime operacional do PRD54.
+ *   2. Os schemas do PRD52 ficam onde estão; `src/mission/**` os CONSOME e nunca
+ *      os duplica. O PRD52 não importa o runtime.
+ *   3. O PRD53 consome a interface pública para avaliar; não implementa nem possui.
+ *   4. `src/mission/index.js` é a fachada. De fora, importa-se dela — nunca de um
+ *      internals, nem por alias, reexport ou import dinâmico.
+ *   5. Capacidade operacional nova só existe depois de entrar na allowlist, por
+ *      fatia. A lista cresce por decisão, não por conveniência.
  */
 
 import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 
-export const PRD52_BOUNDARIES_SCHEMA = "gstack.prd52.boundaries.v1"
+export const PRD52_BOUNDARIES_SCHEMA = "gstack.prd52.boundaries.v2"
+
+/** O território exclusivo do runtime, e a sua única porta. */
+export const TERRITORIO_DO_MOTOR = "src/mission/"
+export const FACHADA_PUBLICA = "src/mission/index.js"
 
 /** O que cada programa POSSUI. Uma capacidade pertence a um só. */
 export const PROGRAM_BOUNDARIES = Object.freeze({
@@ -37,63 +43,192 @@ export const PROGRAM_BOUNDARIES = Object.freeze({
       "matriz OS × Node com células not_run por ausência de evidência",
     ]),
     schemas: Object.freeze(["src/meta/mission-schemas.js", "src/meta/prd52-schemas.js"]),
+    // O PRD52 descreve o que a missão PRECISA ser; se ele importasse o runtime,
+    // a descrição passaria a depender da implementação que ela julga.
+    mustNotImport: TERRITORIO_DO_MOTOR,
   }),
   prd53: Object.freeze({
-    owns: Object.freeze(["avaliação adversarial", "critérios de promoção"]),
-    consumes: Object.freeze(["src/meta/prd52-schemas.js"]),
+    owns: Object.freeze(["avaliação adversarial", "critérios de promoção", "Scenario Lab"]),
+    consumes: Object.freeze(["src/meta/prd52-schemas.js", FACHADA_PUBLICA]),
   }),
   prd54: Object.freeze({
     owns: Object.freeze([
-      "motor de execução da missão", "scheduler", "lifecycle",
-      "renovação e revogação de lease", "recovery e retomada",
+      "missão e transições", "ApprovalLease", "Task Graph", "scheduler",
+      "drain, revogação e lifecycle", "recovery e retomada",
     ]),
+    territory: TERRITORIO_DO_MOTOR,
+    facade: FACHADA_PUBLICA,
     consumes: Object.freeze(["src/meta/mission-schemas.js"]),
   }),
 })
 
 /**
- * As capacidades do PRD54 que NÃO podem existir nesta fase, expressas como nomes
- * de export.
+ * O VOCABULÁRIO OPERACIONAL, com a fatia que autorizou cada capacidade.
  *
- * A lista é de NOMES, e não de palavras soltas num regex: procurar "scheduler"
- * no texto acusaria um comentário que explica por que não há scheduler — a
- * guarda gritando com a própria documentação. Um export com estes nomes, ao
- * contrário, é capacidade de verdade, porque alguém pode chamá-lo.
+ * `fatia: null` significa NÃO AUTORIZADA — nem dentro do território. É o que
+ * impede o motor de nascer inteiro de uma vez: cada capacidade entra quando a
+ * fatia que a projetou chegar, com teste e revisão.
+ *
+ * A lista é de NOMES DE EXPORT, e não de palavras num regex de texto livre.
+ * Procurar "scheduler" no fonte acusaria o comentário que explica por que ainda
+ * não há scheduler — a guarda gritando com a própria documentação. Um export com
+ * este nome, ao contrário, é capacidade de verdade: alguém pode chamá-lo.
  */
-export const EXPORTS_DO_PRD54 = Object.freeze([
-  "renovarLease", "revogarLease", "renewLease", "revokeLease",
-  "agendarMissao", "scheduleMission", "runMissionLoop", "rodarMissao",
-  "retomarMissao", "resumeMission", "missionScheduler", "missionEngine",
+export const CAPACIDADES_OPERACIONAIS = Object.freeze([
+  // ── S54.4a — identidade e transição da missão (entregue) ──
+  { nome: "criarMissao", fatia: "S54.4a" },
+  { nome: "transicionar", fatia: "S54.4a" },
+  { nome: "divergenciaDaMissao", fatia: "S54.4a" },
+  { nome: "impressaoDaMissao", fatia: "S54.4a" },
+
+  // ── S54.4b — ApprovalLease (autorizada; em implementação) ──
+  { nome: "emitirLease", fatia: "S54.4b" },
+  { nome: "renovarLease", fatia: "S54.4b" },
+  { nome: "revogarLease", fatia: "S54.4b" },
+  { nome: "renewLease", fatia: "S54.4b" },
+  { nome: "revokeLease", fatia: "S54.4b" },
+  { nome: "autorizacaoDaLease", fatia: "S54.4b" },
+  { nome: "consumirBudget", fatia: "S54.4b" },
+
+  // ── AINDA NÃO AUTORIZADAS — nem dentro do território ──
+  { nome: "agendarMissao", fatia: null },
+  { nome: "scheduleMission", fatia: null },
+  { nome: "missionScheduler", fatia: null },
+  { nome: "missionEngine", fatia: null },
+  { nome: "runMissionLoop", fatia: null },
+  { nome: "rodarMissao", fatia: null },
+  { nome: "retomarMissao", fatia: null },
+  { nome: "resumeMission", fatia: null },
+  { nome: "drenarMissao", fatia: null },
+  { nome: "drainMission", fatia: null },
+  { nome: "construirTaskGraph", fatia: null },
+  { nome: "buildTaskGraph", fatia: null },
 ])
 
-const DIRS_VARRIDOS = Object.freeze(["src/meta", "src/dream", "src/project-plan", "src/commands", "src/skills"])
+/** Compat: quem só quer os nomes proibidos FORA do território. */
+export const EXPORTS_DO_PRD54 = Object.freeze(CAPACIDADES_OPERACIONAIS.map((c) => c.nome))
 
-const arquivosJs = (raiz, dir) => {
-  const abs = join(raiz, dir)
-  return existsSync(abs) ? readdirSync(abs).filter((f) => f.endsWith(".js")).map((f) => ({ rel: `${dir}/${f}`, abs: join(abs, f) })) : []
+/** As autorizadas hoje — dentro do território e em lugar nenhum mais. */
+export const AUTORIZADAS_HOJE = Object.freeze(
+  CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia !== null).map((c) => c.nome))
+
+/**
+ * Os símbolos do PRD52 que `src/mission/**` deve CONSUMIR, nunca redefinir.
+ *
+ * Duplicar um schema é pior que importá-lo errado: as duas cópias começam iguais
+ * e divergem em silêncio, e a validação passa a depender de qual delas o
+ * chamador alcançou.
+ */
+export const SIMBOLOS_DO_PRD52 = Object.freeze([
+  "APPROVAL_LEASE_SCHEMA", "MISSION_CHECKPOINT_SCHEMA", "MISSION_SCHEMAS_VERSION",
+  "problemasDaLease", "problemasDoCheckpoint", "problemasDaObservacaoDeUso",
+  "acaoCobertaPelaLease", "leaseAindaVale",
+])
+
+// ── Varredura ───────────────────────────────────────────────────────────────
+
+/** Todos os `.js` sob `src/`, recursivo, com caminho relativo normalizado. */
+export function arquivosDeFonte(repoRoot, raiz = "src") {
+  const abs = join(repoRoot, raiz)
+  if (!existsSync(abs)) return []
+  return readdirSync(abs, { withFileTypes: true }).flatMap((e) => {
+    const rel = `${raiz}/${e.name}`
+    if (e.isDirectory()) return arquivosDeFonte(repoRoot, rel)
+    return e.isFile() && e.name.endsWith(".js") ? [{ rel, abs: join(repoRoot, rel) }] : []
+  })
 }
+
+const noTerritorio = (rel) => rel.startsWith(TERRITORIO_DO_MOTOR)
 
 const exportaNome = (fonte, nome) =>
   new RegExp(`export\\s+(?:async\\s+)?(?:function|const|let|class)\\s+${nome}\\b`).test(fonte)
 
+/** `export { x } from "..."` e `export * from "..."` — o reexport, que é a saída lateral. */
+const REEXPORT = /export\s*(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s*from\s*["']([^"']+)["']/g
+const IMPORT_ESTATICO = /(?:^|\n)\s*import\s+(?:[^"';]*?from\s*)?["']([^"']+)["']/g
+const IMPORT_DINAMICO = /\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g
+
+const especificadores = (fonte, rx) => [...String(fonte).matchAll(rx)].map((m) => m[1])
+
+/** O especificador aponta para dentro do território? Resolve `../mission/...` e `src/mission/...`. */
+const apontaProTerritorio = (spec) => /(^|\/)mission\//.test(spec) || spec.endsWith("/mission")
+
+/** ...e para um INTERNALS, e não para a fachada? */
+const apontaProInternals = (spec) => apontaProTerritorio(spec) && !/(^|\/)mission(\/index\.js)?$/.test(spec)
+
+// ── As regras ───────────────────────────────────────────────────────────────
+
+const violacao = (file, rule, detail) => ({ file, rule, detail })
+
+/** 1. Capacidade operacional exportada FORA do território. */
+function foraDoTerritorio(rel, fonte) {
+  if (noTerritorio(rel)) return []
+  return CAPACIDADES_OPERACIONAIS
+    .filter((c) => exportaNome(fonte, c.nome))
+    .map((c) => violacao(rel, "implementacao_fora_do_territorio",
+      `\`${c.nome}\` é capacidade operacional do PRD54 e só pode existir em ${TERRITORIO_DO_MOTOR}`))
+}
+
+/** 2. Capacidade DENTRO do território, mas sem fatia autorizada. */
+function fatiaNaoAutorizada(rel, fonte) {
+  if (!noTerritorio(rel)) return []
+  return CAPACIDADES_OPERACIONAIS
+    .filter((c) => c.fatia === null && exportaNome(fonte, c.nome))
+    .map((c) => violacao(rel, "capacidade_sem_fatia",
+      `\`${c.nome}\` ainda não foi liberada por nenhuma fatia — a allowlist cresce por decisão`))
+}
+
+/** 3. Território redefinindo símbolo do PRD52 em vez de consumi-lo. */
+function duplicaSchema(rel, fonte) {
+  if (!noTerritorio(rel)) return []
+  return SIMBOLOS_DO_PRD52
+    .filter((s) => exportaNome(fonte, s))
+    .map((s) => violacao(rel, "schema_duplicado",
+      `\`${s}\` pertence ao PRD52 e deve ser IMPORTADO — duas cópias começam iguais e divergem em silêncio`))
+}
+
+/** 4. Import inverso: o PRD52 não pode depender do runtime que ele julga. */
+function importeInverso(rel, fonte) {
+  if (!rel.startsWith("src/meta/")) return []
+  const todos = [...especificadores(fonte, IMPORT_ESTATICO), ...especificadores(fonte, IMPORT_DINAMICO)]
+  return todos.filter(apontaProTerritorio)
+    .map((spec) => violacao(rel, "import_inverso",
+      `o PRD52 importa \`${spec}\` — a descrição passaria a depender da implementação que ela julga`))
+}
+
+/** 5. De fora, importar INTERNALS em vez da fachada — inclusive por import dinâmico. */
+function furaAFachada(rel, fonte) {
+  if (noTerritorio(rel)) return []
+  const estaticos = especificadores(fonte, IMPORT_ESTATICO).filter(apontaProInternals)
+  const dinamicos = especificadores(fonte, IMPORT_DINAMICO).filter(apontaProInternals)
+  return [...estaticos, ...dinamicos].map((spec) => violacao(rel, "fura_a_fachada",
+    `\`${spec}\` é internals de ${TERRITORIO_DO_MOTOR} — de fora, importa-se ${FACHADA_PUBLICA}`))
+}
+
+/** 6. Reexportar o motor de fora do território: a saída lateral mais silenciosa. */
+function reexportaMotor(rel, fonte) {
+  if (noTerritorio(rel)) return []
+  return especificadores(fonte, REEXPORT).filter(apontaProTerritorio)
+    .map((spec) => violacao(rel, "reexport_lateral",
+      `reexporta \`${spec}\` — reexport cria uma segunda porta para o motor e contorna a fachada`))
+}
+
+const REGRAS = Object.freeze([foraDoTerritorio, fatiaNaoAutorizada, duplicaSchema, importeInverso, furaAFachada, reexportaMotor])
+
 /**
  * A fronteira está sendo respeitada?
  *
- * Devolve as violações encontradas. Lista vazia = o PRD52 continua sendo o que
- * foi decidido que ele é.
+ * Devolve as violações encontradas, cada uma com a REGRA que caiu. Uma lista de
+ * violações sem o nome da regra manda quem lê adivinhar o que consertar.
  */
 export function violacoesDaFronteira(repoRoot = process.cwd()) {
-  const violacoes = []
-  for (const dir of DIRS_VARRIDOS) {
-    for (const { rel, abs } of arquivosJs(repoRoot, dir)) {
-      const fonte = readFileSync(abs, "utf-8")
-      for (const nome of EXPORTS_DO_PRD54) {
-        if (exportaNome(fonte, nome)) violacoes.push({ file: rel, capability: nome, owner: "prd54" })
-      }
-    }
-  }
-  return violacoes
+  return arquivosDeFonte(repoRoot).flatMap(({ rel, abs }) => {
+    const fonte = ler(abs)
+    return REGRAS.flatMap((regra) => regra(rel, fonte))
+  })
 }
+
+const ler = (p) => { try { return readFileSync(p, "utf-8") } catch { return "" } }
 
 /**
  * O relatório da fronteira, pronto para virar item de checklist.
@@ -104,11 +239,21 @@ export function violacoesDaFronteira(repoRoot = process.cwd()) {
  */
 export function relatorioDaFronteira(repoRoot = process.cwd()) {
   const violacoes = violacoesDaFronteira(repoRoot)
+  const fachadaExiste = existsSync(join(repoRoot, FACHADA_PUBLICA))
   return {
     schemaVersion: PRD52_BOUNDARIES_SCHEMA,
     boundaries: PROGRAM_BOUNDARIES,
-    forbiddenInThisPhase: EXPORTS_DO_PRD54,
+    territory: TERRITORIO_DO_MOTOR,
+    facade: { path: FACHADA_PUBLICA, present: fachadaExiste },
+    authorizedToday: AUTORIZADAS_HOJE,
+    notYetAuthorized: CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia === null).map((c) => c.nome),
     violations: violacoes,
-    enforced: violacoes.length === 0,
+    // Sem fachada não há fronteira a respeitar: `enforced` seria verde por
+    // vacuidade, que é o modo de falha que este arquivo inteiro existe para
+    // impedir.
+    enforced: violacoes.length === 0 && fachadaExiste,
   }
 }
+
+/** Compat com quem só perguntava "o que é proibido nesta fase". */
+export const forbiddenInThisPhase = EXPORTS_DO_PRD54

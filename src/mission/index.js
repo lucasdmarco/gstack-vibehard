@@ -1,0 +1,30 @@
+/**
+ * A FACHADA do motor de missão — a única porta de entrada de `src/mission/**`.
+ *
+ * Módulo de fora importa DAQUI, nunca de um internals. A razão não é estética: um
+ * import direto a `src/mission/lease.js` amarra quem chama à estrutura interna do
+ * motor, e a partir daí mover um arquivo vira quebra de contrato. Com a fachada,
+ * o que é público é o que está escrito aqui — e é uma lista curta, revisável de
+ * uma olhada.
+ *
+ * O QUE ESTA FACHADA NÃO FAZ: não reexporta schema do PRD52. Quem precisa
+ * validar uma lease importa `src/meta/mission-schemas.js` direto. Reexportar
+ * daqui criaria um segundo caminho para o mesmo contrato, e dois caminhos para a
+ * mesma verdade é como uma delas envelhece sem ninguém ver.
+ *
+ * A fronteira que protege isto é verificável em `src/meta/prd52-boundaries.js`.
+ */
+
+export {
+  // S54.4a — identidade
+  criarMissao,
+  transicionar,
+  divergenciaDaMissao,
+  impressaoDaMissao,
+  problemasDaIdentidade,
+  identidadeValida,
+  MISSION_IDENTITY_SCHEMA,
+  ESTADOS_DA_MISSAO,
+  CAMPOS_IMUTAVEIS,
+  VERSOES_CONHECIDAS,
+} from "./identity.js"
