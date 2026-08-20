@@ -43,3 +43,21 @@ export {
   DIMENSOES_DE_BUDGET,
   MOTIVOS_DE_NEGACAO,
 } from "./lease.js"
+
+export {
+  // S54.4c — Task Graph (ESTRUTURA: monta, valida, ordena, transiciona, serializa)
+  construirTaskGraph,
+  buildTaskGraph,
+  ordemTopologica,
+  transicionarNo,
+  propagarBloqueio,
+  recalcularProntidao,
+  serializarGrafo,
+  problemasDoPlano,
+  idDoNo,
+  TASK_GRAPH_SCHEMA,
+  ESTADOS_DO_NO,
+  ESTADO_INICIAL,
+  ESTADOS_TERMINAIS,
+  TRANSICOES,
+} from "./task-graph.js"
