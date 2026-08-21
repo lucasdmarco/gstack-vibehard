@@ -126,6 +126,19 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   // efeito injetado, uma vez, e devolve. Nao itera, nao agenda e nao retoma.
   { nome: "executarTentativa", fatia: "S54.4d" },
 
+  // ── S54.4e — drift, adjudicação e promoção (autorizada; em implementação) ──
+  //
+  // A fatia mede e DECIDE; ela não aplica. `avaliarDrift` compara o que a missão
+  // fixou com o que se observa; `adjudicarPromocao` julga evidência;
+  // `registrarPromocao` grava a decisão de uma AUTORIDADE. Materializar a
+  // promoção no workspace fica de fora — `aplicarPromocao` está logo abaixo,
+  // fechada, porque aplicar é efeito e efeito exige autorização própria.
+  { nome: "avaliarDrift", fatia: "S54.4e" },
+  { nome: "adjudicarPromocao", fatia: "S54.4e" },
+  { nome: "registrarPromocao", fatia: "S54.4e" },
+  { nome: "revogarPromocao", fatia: "S54.4e" },
+  { nome: "estadoDaPromocao", fatia: "S54.4e" },
+
   // ── AINDA NÃO AUTORIZADAS — nem dentro do território ──
   { nome: "agendarMissao", fatia: null },
   { nome: "scheduleMission", fatia: null },
@@ -148,6 +161,22 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   // desenho disso e decisao propria -- ver o contrato do impossivel no executor.
   { nome: "reconciliarEfeito", fatia: null },
   { nome: "reconcileEffect", fatia: null },
+  // PROMOCAO AUTOMATICA. O nome existe aqui para que escreve-lo REPROVE: teste
+  // verde nao e autoridade, e promover como consequencia de um gate seria
+  // exatamente a decisao que o §2.2 manda ser explicita.
+  { nome: "promoverAutomaticamente", fatia: null },
+  { nome: "autoPromote", fatia: null },
+  // APLICAR ao workspace e PUBLICAR sao EFEITO, e efeito exige autorizacao
+  // propria. Decidir promover e uma coisa; mexer na arvore e outra.
+  { nome: "aplicarPromocao", fatia: null },
+  { nome: "applyPromotion", fatia: null },
+  { nome: "mutarWorkspace", fatia: null },
+  { nome: "publicarPromocao", fatia: null },
+  { nome: "deployPromocao", fatia: null },
+  // RETRY AUTOMATICO. O `inconclusive` do S54.4d existe justamente para NAO
+  // repetir sozinho; um retry automatico o desfaria.
+  { nome: "retryAutomatico", fatia: null },
+  { nome: "autoRetry", fatia: null },
 ])
 
 /** Compat: quem só quer os nomes proibidos FORA do território. */

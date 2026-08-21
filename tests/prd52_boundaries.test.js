@@ -156,6 +156,57 @@ test("concorrência e reconciliação ficam FECHADAS mesmo com o executor libera
   }
 })
 
+/**
+ * A FATIA FINAL MEDE E DECIDE; ela não aplica.
+ *
+ * `avaliarDrift` compara o que a missão fixou com o que se observa;
+ * `adjudicarPromocao` julga evidência; `registrarPromocao` grava a decisão de
+ * uma AUTORIDADE. Materializar no workspace, publicar e promover
+ * automaticamente ficam de fora — e o nome de cada um está na tabela como
+ * proibido, para que escrevê-lo REPROVE.
+ */
+test("a fatia de drift/promoção libera MEDIR e DECIDIR — aplicar e publicar seguem fechados", async () => {
+  const { CAPACIDADES_OPERACIONAIS } = await B()
+  const porFatia = (f) => CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia === f).map((c) => c.nome).sort()
+  const porNome = new Map(CAPACIDADES_OPERACIONAIS.map((c) => [c.nome, c.fatia]))
+
+  assert.deepEqual(porFatia("S54.4e"), [
+    "adjudicarPromocao", "avaliarDrift", "estadoDaPromocao", "registrarPromocao", "revogarPromocao",
+  ], "a fatia libera exatamente o mínimo previsto — nem um nome a mais")
+
+  const fechadas = [
+    "promoverAutomaticamente", "autoPromote",       // teste verde não é autoridade
+    "aplicarPromocao", "applyPromotion", "mutarWorkspace", // aplicar é efeito
+    "publicarPromocao", "deployPromocao",           // publicar é efeito
+    "retryAutomatico", "autoRetry",                 // desfaria o `inconclusive`
+    "agendarMissao", "runMissionLoop", "drenarMissao", "retomarMissao",
+    "executarEmParalelo", "reconciliarEfeito",
+  ]
+  for (const nome of fechadas) {
+    assert.equal(porNome.get(nome), null, `${nome} não pode ter sido liberada nesta fatia`)
+  }
+})
+
+/**
+ * ALIAS É A SAÍDA MAIS BARATA. Renomear `promoverAutomaticamente` para qualquer
+ * coisa não muda o que ele faz — mas a tabela só acusa os nomes que conhece. O
+ * que a fronteira garante é que os nomes CONHECIDOS reprovem em qualquer lugar,
+ * e que reexportar a fachada de fora reprove também.
+ */
+test("MUTAÇÃO: promoção automática e aplicação ao workspace reprovam em qualquer lugar", async () => {
+  const { violacoesDaFronteira } = await B()
+  await comRepo({
+    "src/mission/atalho.js": "export function promoverAutomaticamente(x) { return x }\n",
+    "src/dream/aplicador.js": "export function aplicarPromocao(x) { return x }\n",
+  }, (dir) => {
+    const v = violacoesDaFronteira(dir)
+    assert.ok(v.some((x) => x.rule === "capacidade_sem_fatia" && /promoverAutomaticamente/.test(x.detail)),
+      `dentro do território, capacidade sem fatia reprova: ${JSON.stringify(v)}`)
+    assert.ok(v.some((x) => x.rule === "implementacao_fora_do_territorio" && /aplicarPromocao/.test(x.detail)),
+      "e fora do território reprova por outro motivo")
+  })
+})
+
 test("nenhum nome aparece duas vezes na tabela de capacidades", async () => {
   const { CAPACIDADES_OPERACIONAIS } = await B()
   const nomes = CAPACIDADES_OPERACIONAIS.map((c) => c.nome)
