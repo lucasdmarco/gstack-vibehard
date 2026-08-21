@@ -61,3 +61,17 @@ export {
   ESTADOS_TERMINAIS,
   TRANSICOES,
 } from "./task-graph.js"
+
+export {
+  // S54.4d — journal (REGISTRA; não age)
+  abrirJournal,
+  registrarTentativa,
+  registrarResultado,
+  registrarCheckpoint,
+  estadoDoJournal,
+  replayDoJournal,
+  impressaoDoJournal,
+  MISSION_JOURNAL_SCHEMA,
+  TIPOS_DE_EVENTO,
+  DESFECHOS,
+} from "./journal.js"
