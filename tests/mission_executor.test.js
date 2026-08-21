@@ -28,6 +28,7 @@ const EXPIRA = "2026-08-21T11:00:00.000Z"
 
 const missao = { missionId: "m1", sourceCommit: "a".repeat(40), workspaceSnapshotHash: "b".repeat(64) }
 const no = { id: "n1", key: "build", state: "ready" }
+const grafo = { graphHash: "g1" }
 
 const lease = (extra = {}) => emitirLease({
   missionId: "m1",
@@ -69,7 +70,7 @@ const driftLimpo = (extra = {}) => () => ({ ...ANCHORS, state: "unchanged", stal
 
 const rodar = (extra = {}) => executarTentativa({
   journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(), intent: intent(),
-  verificarDrift: driftLimpo(), agora: T(1), ...extra,
+  verificarDrift: driftLimpo(), grafo, agora: T(1), ...extra,
 })
 
 // ── O caminho feliz, e a ORDEM que é o contrato ────────────────────────────
@@ -130,7 +131,7 @@ test("CRASH ANTES DO INTENT: recusa não toca o adapter nem escreve no ledger", 
     const a = adapterContado()
     const r = await executarTentativa({
       journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
-      intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), agora: T(1), ...sobrescreve,
+      intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), grafo, agora: T(1), ...sobrescreve,
     })
     assert.equal(r.status, "rejected", `${nome}: devia recusar`)
     assert.equal(a.chamadas.length, 0, `${nome}: o adapter foi tocado`)
@@ -209,7 +210,7 @@ test("repetir depois de SUCESSO devolve o desfecho registrado, sem novo efeito",
   const primeira = await rodar({ adapter: a.fn })
   const segunda = await executarTentativa({
     journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
-    verificarDrift: driftLimpo(), agora: T(2),
+    verificarDrift: driftLimpo(), grafo, agora: T(2),
   })
 
   assert.equal(segunda.status, "replayed")
@@ -223,7 +224,7 @@ test("repetir depois de FALHA TERMINAL também não repete o efeito", async () =
   const primeira = await rodar({ adapter: a.fn })
   const segunda = await executarTentativa({
     journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
-    verificarDrift: driftLimpo(), agora: T(2),
+    verificarDrift: driftLimpo(), grafo, agora: T(2),
   })
 
   assert.equal(segunda.status, "replayed")
@@ -253,7 +254,7 @@ test("CRASH DEPOIS DO EFEITO, ANTES DO OUTCOME: `inconclusive`, e retry NÃO rep
   const a = adapterContado()
   const retry = await executarTentativa({
     journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
-    verificarDrift: driftLimpo(), agora: T(3),
+    verificarDrift: driftLimpo(), grafo, agora: T(3),
   })
   assert.equal(retry.status, "inconclusive")
   assert.equal(a.chamadas.length, 0, "repetir um efeito que talvez tenha acontecido é fingir exactly-once")
@@ -287,15 +288,15 @@ test("dois attempts com a mesma chave: só UM efeito acontece", async () => {
   const a = adapterContado()
   const j = abrirJournal({ missionId: "m1" })
   const [r1, r2] = await Promise.all([
-    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), agora: T(1) }),
-    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), agora: T(1) }),
+    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), grafo, agora: T(1) }),
+    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), grafo, agora: T(1) }),
   ])
   // Partindo do MESMO journal, os dois registram — e é por isso que o motor
   // precisa serializar a escrita. O que este teste fixa é a outra metade: dado
   // um journal que já viu a chave, ninguém executa de novo.
   const terceira = await executarTentativa({
     journal: r1.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
-    verificarDrift: driftLimpo(), agora: T(2),
+    verificarDrift: driftLimpo(), grafo, agora: T(2),
   })
   assert.equal(terceira.status, "replayed")
   assert.equal(r1.attemptId, r2.attemptId, "a chave estável dá o MESMO attemptId aos dois")
@@ -321,7 +322,7 @@ test("consumo é registrado mesmo ACIMA do teto, e a próxima chamada é que fal
   const proxima = await executarTentativa({
     journal: r.journal, missao, no, lease: r.lease,
     intent: intent({ idempotencyKey: "k2", cost: { tokens: 1 } }), adapter: b.fn,
-    verificarDrift: driftLimpo(), agora: T(3),
+    verificarDrift: driftLimpo(), grafo, agora: T(3),
   })
   assert.equal(proxima.status, "rejected")
   assert.match(proxima.reason, /budget_estourado/)
@@ -391,4 +392,215 @@ test("o vocabulário de resultados é fechado e inclui `inconclusive`", () => {
     "sem ele, o crash pós-efeito teria de virar sucesso ou falha — e as duas seriam mentira")
   assert.ok(RESULTADOS_DO_EXECUTOR.includes("replayed"))
   assert.deepEqual([...DESFECHOS_DO_ADAPTER], ["succeeded", "failed", "timed_out", "cancelled"])
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// S54.4f — O DRIFT É COBRADO IMEDIATAMENTE ANTES DO INTENT
+//
+// A quinta obrigação do §2.2 pede que o replay valide `sourceCommit` e
+// `workspaceSnapshotHash` ANTES de reexecutar. Metade disso já estava provada
+// (replay não executa); a outra metade exigia o executor receber o veredito, e
+// é o que estes testes cobram.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Um verificador que CONTA chamadas e pode mudar de resposta entre elas. */
+function verificadorSequencial(...respostas) {
+  const chamadas = []
+  const fn = (anchors) => {
+    chamadas.push(anchors)
+    const r = respostas[Math.min(chamadas.length - 1, respostas.length - 1)]
+    if (r instanceof Error) throw r
+    return r
+  }
+  return { fn, chamadas }
+}
+
+const veredito = (extra = {}) => ({ ...ANCHORS, state: "unchanged", stale: false, observationHash: "obs1", ...extra })
+
+test("CAMINHO VÁLIDO PRESERVADO: o intent registra os quatro anchors da árvore", async () => {
+  const a = adapterContado()
+  const v = verificadorSequencial(veredito())
+  const r = await executarTentativa({
+    journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+    intent: intent(), adapter: a.fn, verificarDrift: v.fn, grafo, agora: T(1),
+  })
+
+  assert.equal(r.status, "succeeded")
+  assert.equal(a.chamadas.length, 1)
+  const ev = r.journal.events.find((e) => e.type === "intent")
+  assert.equal(ev.sourceCommit, missao.sourceCommit)
+  assert.equal(ev.workspaceSnapshotHash, missao.workspaceSnapshotHash)
+  assert.equal(ev.graphHash, "g1")
+  assert.equal(ev.observationHash, "obs1")
+
+  // OS ANCHORS VÊM DA MISSÃO, NÃO DO PEDIDO. É o que impede um intent de
+  // declarar a árvore que lhe convém.
+  assert.deepEqual(v.chamadas[0], {
+    missionId: "m1", sourceCommit: missao.sourceCommit,
+    workspaceSnapshotHash: missao.workspaceSnapshotHash, graphHash: "g1",
+  })
+})
+
+test("DRIFT BLOQUEIA ANTES DO INTENT: zero evento no ledger, zero chamada ao adapter", async () => {
+  const a = adapterContado()
+  const journal = abrirJournal({ missionId: "m1" })
+  const r = await executarTentativa({
+    journal, missao, no, lease: lease(),
+    intent: intent(), adapter: a.fn,
+    verificarDrift: () => veredito({ state: "changed", reason: "a.js editado" }),
+    grafo, agora: T(1),
+  })
+
+  assert.equal(r.status, "rejected")
+  assert.match(r.reason, /drift: veredito `changed`/)
+  assert.match(r.reason, /a\.js editado/)
+  assert.equal(a.chamadas.length, 0, "efeito não pode acontecer sobre árvore que mudou")
+  // ZERO INTENT. Um intent registrado aqui diria que algo foi tentado, e nada foi.
+  assert.equal(r.journal.events.length, 0)
+  assert.equal(estadoDoJournal(r.journal).attempts, 0)
+})
+
+test("CONTROLE NEGATIVO: cada anchor DIVERGENTE é recusado e NOMEADO", async () => {
+  const casos = [
+    { campo: "missionId", valor: "m2", esperado: /anchor `missionId` divergente/ },
+    { campo: "sourceCommit", valor: "c".repeat(40), esperado: /anchor `sourceCommit` divergente/ },
+    { campo: "workspaceSnapshotHash", valor: "d".repeat(64), esperado: /anchor `workspaceSnapshotHash` divergente/ },
+    { campo: "graphHash", valor: "g2", esperado: /anchor `graphHash` divergente/ },
+  ]
+  for (const c of casos) {
+    const a = adapterContado()
+    const r = await executarTentativa({
+      journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+      intent: intent(), adapter: a.fn,
+      verificarDrift: () => veredito({ [c.campo]: c.valor }),
+      grafo, agora: T(1),
+    })
+    assert.equal(r.status, "rejected", `${c.campo} divergente deveria recusar`)
+    assert.match(r.reason, c.esperado)
+    assert.equal(a.chamadas.length, 0)
+    assert.equal(r.journal.events.length, 0)
+  }
+})
+
+test("MUTATION CONTROL: com o MESMO caso e só o anchor corrigido, a tentativa PASSA", async () => {
+  // O par existe para provar que a recusa acima veio da COMPARAÇÃO, e não de
+  // outra guarda qualquer no caminho. Se alguém trocar `!==` por `===` numa das
+  // regras, este teste fica vermelho e o de cima continua verde — e é assim que
+  // se descobre qual comparação foi mutilada.
+  for (const campo of ["missionId", "sourceCommit", "workspaceSnapshotHash", "graphHash"]) {
+    const a = adapterContado()
+    const r = await executarTentativa({
+      journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+      intent: intent(), adapter: a.fn,
+      verificarDrift: () => veredito({ [campo]: ANCHORS[campo] }),
+      grafo, agora: T(1),
+    })
+    assert.equal(r.status, "succeeded", `${campo} igual deveria passar`)
+    assert.equal(a.chamadas.length, 1)
+  }
+})
+
+test("`stale` e `unverifiable` bloqueiam — cada um com o próprio motivo", async () => {
+  const casos = [
+    { v: veredito({ stale: true }), esperado: /`stale`/ },
+    { v: veredito({ state: "unverifiable", reason: "git indisponível" }), esperado: /`unverifiable`/ },
+    { v: veredito({ state: "missing" }), esperado: /`missing`/ },
+    { v: veredito({ state: "corrupt" }), esperado: /`corrupt`/ },
+    { v: veredito({ observationHash: null }), esperado: /sem `observationHash`/ },
+  ]
+  for (const c of casos) {
+    const a = adapterContado()
+    const r = await executarTentativa({
+      journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+      intent: intent(), adapter: a.fn, verificarDrift: () => c.v, grafo, agora: T(1),
+    })
+    assert.equal(r.status, "rejected")
+    assert.match(r.reason, c.esperado)
+    assert.equal(a.chamadas.length, 0)
+  }
+})
+
+test("ALTERAÇÃO POSTERIOR a uma avaliação antiga: a 1ª tentativa passa, a 2ª é barrada", async () => {
+  // Este é o cenário que motivou exigir FUNÇÃO em vez de veredito pronto. Um
+  // veredito calculado uma vez e reusado autorizaria a segunda tentativa sobre
+  // uma árvore que já mudou.
+  const a = adapterContado()
+  const v = verificadorSequencial(veredito(), veredito({ state: "changed", reason: "a.js mudou depois" }))
+  const comum = { missao, no, lease: lease(), adapter: a.fn, verificarDrift: v.fn, grafo }
+
+  const r1 = await executarTentativa({ ...comum, journal: abrirJournal({ missionId: "m1" }), intent: intent(), agora: T(1) })
+  assert.equal(r1.status, "succeeded")
+
+  const r2 = await executarTentativa({ ...comum, journal: r1.journal, intent: intent({ idempotencyKey: "k2" }), agora: T(2) })
+  assert.equal(r2.status, "rejected")
+  assert.match(r2.reason, /drift: veredito `changed`/)
+  assert.equal(a.chamadas.length, 1, "o efeito só aconteceu na tentativa autorizada")
+  assert.equal(v.chamadas.length, 2, "cada tentativa verifica de novo — não há veredito reaproveitado")
+})
+
+test("verificador que LANÇA é recusa, e o detalhe entra SANITIZADO", async () => {
+  const a = adapterContado()
+  const r = await executarTentativa({
+    journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+    intent: intent(), adapter: a.fn,
+    verificarDrift: () => { throw new Error("falhou em C:\\Users\\lucas\\.git com token=abc") },
+    grafo, agora: T(1),
+  })
+  assert.equal(r.status, "rejected")
+  assert.match(r.reason, /verificação falhou/)
+  // O SEGREDO É REDIGIDO. Isso é o que `sanitizar` garante hoje.
+  assert.doesNotMatch(r.reason, /abc/)
+  assert.match(r.reason, /\[REDIGIDO\]/)
+  // ACHADO REGISTRADO, NÃO CORRIGIDO AQUI: `sanitizar` não redige caminho de
+  // HOME (`C:\Users\<nome>`), e esse texto vai para um ledger durável. É
+  // defeito de `journal.js`, anterior a esta fatia e fora do contrato dela —
+  // corrigir aqui misturaria duas mudanças num commit só. Este teste não
+  // congela o vazamento: ele não afirma que o caminho aparece.
+  assert.equal(a.chamadas.length, 0)
+})
+
+test("LIMITE HONESTO: veredito FABRICADO que ecoa os anchors certos PASSA", async () => {
+  // Está escrito porque é verdade, e porque fingir o contrário seria pior.
+  // Nenhuma validação de FORMA distingue um verificador honesto de um chamador
+  // que devolve `{...ANCHORS, state: "unchanged"}` sem olhar para o disco.
+  //
+  // O que a exigência de função compra é o MOMENTO da verificação, não a
+  // honestidade de quem verifica. Fechar isso exigiria o executor observar o
+  // mundo por conta própria — e ele não observa nada, por desenho.
+  const a = adapterContado()
+  const r = await executarTentativa({
+    journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+    intent: intent(), adapter: a.fn,
+    verificarDrift: () => ({ ...ANCHORS, state: "unchanged", stale: false, observationHash: "inventado" }),
+    grafo, agora: T(1),
+  })
+  assert.equal(r.status, "succeeded")
+  assert.equal(a.chamadas.length, 1)
+})
+
+test("sem grafo, `graphHash` é `null` no intent — e ausência não vira anchor de outra árvore", async () => {
+  const a = adapterContado()
+  const r = await executarTentativa({
+    journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+    intent: intent(), adapter: a.fn,
+    verificarDrift: (anchors) => ({ ...anchors, state: "unchanged", stale: false, observationHash: "obs1" }),
+    agora: T(1),
+  })
+  assert.equal(r.status, "succeeded")
+  assert.equal(r.journal.events.find((e) => e.type === "intent").graphHash, null)
+})
+
+test("REPLAY continua PURO: não chama `verificarDrift` nem adapter", async () => {
+  const a = adapterContado()
+  const v = verificadorSequencial(veredito())
+  const r = await executarTentativa({
+    journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+    intent: intent(), adapter: a.fn, verificarDrift: v.fn, grafo, agora: T(1),
+  })
+
+  const antes = v.chamadas.length
+  const refeito = replayDoJournal({ missionId: "m1", events: r.journal.events, missao })
+  assert.equal(v.chamadas.length, antes, "reconstruir não verifica o mundo")
+  assert.equal(a.chamadas.length, 1, "reconstruir não age")
+  assert.equal(refeito.journal.headHash, r.journal.headHash)
 })

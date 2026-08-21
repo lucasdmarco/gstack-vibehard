@@ -149,6 +149,11 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   // passa como parametro -- parametro nao e export, e a fronteira nao o toca.
   { nome: "verificarDrift", fatia: "S54.4f" },
   { nome: "problemasDoVeredito", fatia: "S54.4f" },
+  // `anchorsDaMissao` deriva da MISSAO os quatro valores que o verificador
+  // recebe. Ela entra por nome porque e capacidade operacional exportada pela
+  // fachada, e a regra 5 do territorio nao abre excecao para funcao pequena:
+  // quem derivasse anchors fora daqui poderia derivar os que lhe convem.
+  { nome: "anchorsDaMissao", fatia: "S54.4f" },
 
   // ── AINDA NÃO AUTORIZADAS — nem dentro do território ──
   { nome: "agendarMissao", fatia: null },

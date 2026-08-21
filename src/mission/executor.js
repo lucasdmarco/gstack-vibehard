@@ -42,6 +42,7 @@ import { naoEhObjeto } from "../meta/schema-rules.js"
 const ehObjeto = (v) => !naoEhObjeto(v)
 import { autorizacaoDaLease, consumirBudget } from "./lease.js"
 import { registrarTentativa, registrarResultado, desfechoDe, sanitizar } from "./journal.js"
+import { problemasDoVeredito } from "./drift.js"
 
 export const MISSION_EXECUTOR_SCHEMA = "gstack.mission-executor.v1"
 
@@ -73,16 +74,42 @@ export const DESFECHOS_DO_ADAPTER = Object.freeze(["succeeded", "failed", "timed
  * também não acontece — é `inconclusive`, e repetir seria fabricar exactly-once.
  */
 export async function executarTentativa({
-  journal, missao, no, lease, intent, adapter, verificarDrift, agora, contexto = null,
+  journal, missao, no, lease, intent, adapter, verificarDrift, grafo = null, agora, contexto = null,
 } = {}) {
-  const entrada = { journal, missao, no, lease, intent, adapter, verificarDrift, agora, contexto }
+  const entrada = { journal, missao, no, lease, intent, adapter, verificarDrift, grafo, agora, contexto }
   const recusa = recusaDeEntrada(entrada)
   if (recusa) return resultado({ journal, status: "rejected", reason: recusa })
 
   const negacao = autorizacaoDaLease(lease, acaoDaTentativa(intent), { agora, contexto })
   if (!negacao.authorized) return resultado({ journal, status: "rejected", reason: `lease: ${negacao.reason}` })
 
-  return await executarComRegistro(entrada)
+  // O DRIFT É VERIFICADO IMEDIATAMENTE ANTES DO INTENT, e depois da lease de
+  // propósito: negar por drift uma ação que nem estava autorizada diria a coisa
+  // errada a quem for corrigir. Falha aqui produz ZERO intent e ZERO chamada ao
+  // adapter — o ledger não ganha evento porque não houve o que registrar.
+  const anchors = anchorsDaMissao(missao, entrada.grafo)
+  const doDrift = vereditoDoDrift(verificarDrift, anchors)
+  if (doDrift.problemas.length > 0) {
+    return resultado({ journal, status: "rejected", reason: `drift: ${doDrift.problemas.join("; ")}` })
+  }
+
+  return await executarComRegistro({ ...entrada, anchors, veredito: doDrift.veredito })
+}
+
+/**
+ * Chama o verificador injetado e valida o que ele devolveu.
+ *
+ * Verificador que LANÇA é recusa, não exceção que sobe: uma falha ao verificar é
+ * indistinguível, do lado de cá, de um workspace que mudou — e as duas têm a
+ * mesma resposta, que é não executar.
+ */
+function vereditoDoDrift(verificarDrift, anchors) {
+  try {
+    const veredito = verificarDrift(anchors)
+    return { veredito, problemas: problemasDoVeredito(veredito, anchors) }
+  } catch (e) {
+    return { veredito: null, problemas: [`verificação falhou: ${sanitizar(e && e.message)}`] }
+  }
 }
 
 // ── 1. Validação, antes de qualquer efeito ─────────────────────────────────
@@ -183,8 +210,19 @@ const intentCompleto = (missao, intent) => ({
 
 // ── 3 e 4. Registrar, agir uma vez, registrar ──────────────────────────────
 
-async function executarComRegistro({ journal, missao, no, lease, intent, adapter, agora }) {
-  const pedido = { ...intentCompleto(missao, intent), nodeId: intent.nodeId ?? no.id, at: agora }
+async function executarComRegistro({ journal, missao, no, lease, intent, adapter, agora, anchors, veredito }) {
+  const pedido = {
+    ...intentCompleto(missao, intent),
+    nodeId: intent.nodeId ?? no.id,
+    at: agora,
+    // Os ANCHORS entram no intent para que o replay possa cobrá-los da missão.
+    // Sem isso, o ledger registraria que algo foi tentado sem dizer sobre QUE
+    // árvore — e o §2.2 chama isso de evidência parcial tratada como conclusão.
+    sourceCommit: anchors.sourceCommit,
+    workspaceSnapshotHash: anchors.workspaceSnapshotHash,
+    graphHash: anchors.graphHash ?? null,
+    observationHash: veredito.observationHash,
+  }
   const registrado = registrarTentativa(journal, pedido)
 
   // DEDUPLICADO: já havia intent com esta chave. Nada é executado — o efeito ou

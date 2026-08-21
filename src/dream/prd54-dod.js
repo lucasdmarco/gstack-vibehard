@@ -80,15 +80,31 @@ export const OBRIGACOES_DO_22 = Object.freeze([
     evidence: [
       t("mission_journal.test.js", "REPLAY reconstrói estado e hash IDÊNTICOS"),
       t("mission_executor.test.js", "REPLAY não chama adapter nenhum — reconstruir não é agir"),
+      t("mission_journal.test.js", "CONTROLE NEGATIVO: `sourceCommit` DIVERGENTE recusa o replay, e nomeia o campo"),
+      t("mission_journal.test.js", "CONTROLE NEGATIVO: `workspaceSnapshotHash` DIVERGENTE recusa o replay"),
+      t("mission_journal.test.js", "intent de OUTRA MISSÃO no meio de um journal íntegro é recusado"),
+      t("mission_executor.test.js", "CAMINHO VÁLIDO PRESERVADO: o intent registra os quatro anchors da árvore"),
+      t("mission_executor.test.js", "DRIFT BLOQUEIA ANTES DO INTENT: zero evento no ledger, zero chamada ao adapter"),
+      t("mission_executor.test.js", "ALTERAÇÃO POSTERIOR a uma avaliação antiga: a 1ª tentativa passa, a 2ª é barrada"),
     ],
-    // MEDIDO, NÃO ARREDONDADO. Metade da obrigação está fechada: o replay
-    // reconstrói de forma determinística e NUNCA executa — nenhum adapter é
-    // tocado, e há teste cobrando isso. A outra metade NÃO está: `executarTentativa`
-    // valida missão, nó e lease, mas não recebe drift. Uma REEXECUÇÃO depois de
-    // um replay passaria sem revalidar `sourceCommit` e `workspaceSnapshotHash`.
-    // Fechar exige o executor receber o veredito de drift — mudança de contrato
-    // público, e por isso decisão registrada, não ajuste embutido aqui.
-    parcial: "replay não executa (provado) e o drift bloqueia promoção (provado); falta o EXECUTOR receber o veredito de drift antes de reexecutar",
+    // FECHADA NA S54.4f, e o que faltava era metade — está escrito aqui porque
+    // a metade aberta ficou meses parecendo obrigação cumprida.
+    //
+    // O que já existia: o replay reconstrói de forma determinística e NUNCA
+    // executa. O que NÃO existia: nada cobrava a ÁRVORE. Um journal
+    // perfeitamente encadeado, vindo de outro commit, era reconstruído sem uma
+    // palavra — a cadeia de hash prova que ninguém mexeu no arquivo, e não diz
+    // de onde ele veio.
+    //
+    // Fechar exigiu MUDANÇA DE CONTRATO PÚBLICO, decidida e não embutida:
+    // `executarTentativa` passou a exigir `verificarDrift` como FUNÇÃO, os
+    // quatro anchors entram no intent (e portanto na cadeia), e o replay cobra
+    // `sourceCommit` e `workspaceSnapshotHash` da missão quando ela é fornecida.
+    //
+    // O LIMITE, escrito porque é verdade: um veredito FABRICADO que ecoe os
+    // anchors certos passa. Exigir função compra o MOMENTO da verificação, não
+    // a honestidade de quem verifica — e há teste nomeando isso.
+    nota: "S54.4f: anchors no intent, drift verificado imediatamente antes dele, e replay cobrando a árvore da missão",
   },
   {
     id: "ausencia_reprova",

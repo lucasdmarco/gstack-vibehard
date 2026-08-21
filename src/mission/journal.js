@@ -164,12 +164,30 @@ export function registrarTentativa(journal, intent = {}) {
       scope: Object.freeze({ ...intent.scope }),
       budget: Object.freeze({ ...(intent.budget || {}) }),
       inputHash: intent.inputHash,
+      ...ancorasDoIntent(intent),
       at: intent.at,
     }),
     attemptId,
     deduplicated: false,
   }
 }
+
+/**
+ * OS ANCHORS DA ÁRVORE sobre a qual a tentativa aconteceu (S54.4f).
+ *
+ * Sem eles, o ledger registraria que algo foi tentado sem dizer sobre QUE
+ * árvore, e o replay não teria o que cobrar da missão.
+ *
+ * AUSÊNCIA VIRA `null` EXPLÍCITO, e a diferença importa: `undefined` sumiria da
+ * serialização canônica e portanto do hash — dois journals, um com anchor e
+ * outro sem, teriam a mesma cadeia. `null` fica no corpo e entra no hash.
+ */
+const ANCORAS_DO_INTENT = Object.freeze([
+  "sourceCommit", "workspaceSnapshotHash", "graphHash", "observationHash",
+])
+
+const ancorasDoIntent = (intent) =>
+  Object.fromEntries(ANCORAS_DO_INTENT.map((a) => [a, intent[a] ?? null]))
 
 /**
  * O `attemptId` é derivado da MISSÃO e da CHAVE — não da posição no ledger.
@@ -468,10 +486,16 @@ export const desfechoDe = (journal, attemptId) => {
  * ordem causal e cadeia. Um evento adulterado não sobrevive: o `hash`
  * recalculado não bate com o que veio.
  */
-export function replayDoJournal({ missionId, events = [] } = {}) {
+export function replayDoJournal({ missionId, events = [], missao = null } = {}) {
   if (!Array.isArray(events)) throw new Error("replay sem lista de eventos")
+  // A CADEIA VEM PRIMEIRO, e a ordem é o contrato: num journal adulterado, os
+  // anchors também são texto adulterado, e acusá-los de "outra árvore" mandaria
+  // procurar a árvore errada quando o problema é que o arquivo foi mexido.
   const recebidos = problemasDaCadeiaRecebida(missionId, events)
   if (recebidos.length > 0) throw new Error(`replay recusado — cadeia recebida não confere: ${recebidos.join("; ")}`)
+
+  const divergentes = ancorasDivergentes(events, missao)
+  if (divergentes.length > 0) throw new Error(`replay recusado — intent de outra árvore: ${divergentes.join("; ")}`)
 
   const journal = events.reduce(aplicarEvento, abrirJournal({ missionId }))
   const problemas = verificarIntegridade(journal)
@@ -504,6 +528,29 @@ function problemasDaCadeiaRecebida(missionId, events) {
     nextSeq: events.length,
   })
 }
+
+/**
+ * OS ANCHORS DO INTENT CONTRA OS DA MISSÃO (S54.4f).
+ *
+ * Só é cobrado quando a missão é fornecida — um replay que só quer reconstruir o
+ * ledger não precisa dela, e exigi-la sempre quebraria a leitura de um journal
+ * órfão, que é uma operação legítima de diagnóstico.
+ *
+ * Quando ela vem, a cobrança é dura: um intent que declare outro `sourceCommit`
+ * ou outro `workspaceSnapshotHash` descreve trabalho feito sobre uma árvore que
+ * não é a desta missão, e reconstruir isso como se fosse dela seria costurar
+ * duas histórias numa.
+ */
+function ancorasDivergentes(events, missao) {
+  if (naoEhObjeto(missao)) return []
+  return events
+    .filter((e) => !naoEhObjeto(e) && e.type === "intent")
+    .flatMap((e) => ANCORAS_COBRADAS
+      .filter((a) => e[a] !== null && e[a] !== undefined && e[a] !== missao[a])
+      .map((a) => `seq ${e.seq}: \`${a}\` do intent é ${JSON.stringify(e[a])}, a missão fixou ${JSON.stringify(missao[a])}`))
+}
+
+const ANCORAS_COBRADAS = Object.freeze(["sourceCommit", "workspaceSnapshotHash"])
 
 function aplicarEvento(journal, evento) {
   if (naoEhObjeto(evento) || !TIPOS_DE_EVENTO.includes(evento.type)) {

@@ -188,35 +188,52 @@ test("o §2.2 são CINCO obrigações, cada uma dizendo o que a REPROVA", async 
 })
 
 /**
- * RECONCILIAÇÃO COM EXECUÇÃO REAL, no fechamento do S54.4e. Quatro obrigações
- * fecharam com teste executável apontado nome a nome. A quinta é `partial`, e o
- * buraco está escrito em vez de arredondado: `executarTentativa` valida missão,
- * nó e lease, mas NÃO recebe drift — uma reexecução depois de um replay passaria
- * sem revalidar `sourceCommit` e `workspaceSnapshotHash`. Fechar exige o executor
- * receber o veredito de drift, o que muda contrato público.
+ * RECONCILIAÇÃO COM EXECUÇÃO REAL. Na S54.4e eram quatro `proved` e uma
+ * `partial`; a S54.4f fechou a quinta MUDANDO CONTRATO PÚBLICO — decisão tomada
+ * e não embutida: `executarTentativa` passou a exigir `verificarDrift` como
+ * função, os anchors entram no intent, e o replay os cobra da missão.
+ *
+ * O teste continua sendo o mesmo tipo de teste: ele lê o ledger e cobra que
+ * TODAS digam `proved` por evidência em disco, nunca por afirmação.
  */
-test("§2.2 reconciliado: quatro `proved` e uma `partial` com o buraco NOMEADO", async () => {
+test("§2.2 reconciliado: as CINCO obrigações fecharam por evidência em disco", async () => {
   const { dodDoPrd54 } = await DOD()
   const d = dodDoPrd54({ repoRoot })
   const porId = Object.fromEntries(d.obrigacoes22.map((o) => [o.id, o]))
 
   for (const fechada of ["missao_fixa_source_commit", "missao_fixa_workspace_snapshot",
-    "drift_bloqueia_promocao", "ausencia_reprova"]) {
+    "drift_bloqueia_promocao", "replay_valida_os_dois_valores", "ausencia_reprova"]) {
     assert.equal(porId[fechada].state, "proved", `${fechada} não fechou`)
+    assert.deepEqual(porId[fechada].missing, [])
   }
-  assert.equal(porId.replay_valida_os_dois_valores.state, "partial",
-    "meia obrigação cumprida é obrigação aberta")
-  assert.match(porId.replay_valida_os_dois_valores.missing[0], /EXECUTOR receber o veredito de drift/)
 })
 
-test("o DoD NÃO fecha local enquanto houver obrigação aberta ou P0 em aberto", async () => {
+/**
+ * CONTROLE NEGATIVO DO PRÓPRIO LEDGER. Sem isto, "cinco proved" poderia ser um
+ * ledger que aprova o que não existe — e a afirmação mais cara deste PRD é
+ * justamente a de que evidência é conferida em disco.
+ */
+test("CONTROLE NEGATIVO: obrigação apontando teste inexistente NÃO fecha", async () => {
+  const { estadoDaObrigacao } = await DOD()
+  const inventada = {
+    id: "inventada",
+    evidence: [{ file: "tests/mission_journal.test.js", name: "um teste que nunca foi escrito" }],
+  }
+  const r = estadoDaObrigacao(inventada, repoRoot)
+  assert.equal(r.state, "unproved")
+  assert.match(r.missing[0], /não contém o teste/)
+})
+
+test("o DoD NÃO fecha local enquanto houver P0 em aberto — e o P0 fica NOMEADO", async () => {
   const { dodDoPrd54 } = await DOD()
   const d = dodDoPrd54({ repoRoot })
+  // O §2.2 fechou; o §2.1 não. `localComplete` continua `false`, e é assim que
+  // deve ser: fechar por causa da metade cumprida seria o arredondamento que
+  // este PRD inteiro existe para impedir.
   assert.equal(d.completion.localComplete, false)
   assert.equal(d.completion.state, "in_progress")
-  assert.deepEqual([...d.completion.localOpen].sort(),
-    ["p0_runtime_lifecycle", "replay_valida_os_dois_valores"],
-    "as duas abertas precisam ser NOMEADAS — um `false` sozinho manda procurar")
+  assert.deepEqual([...d.completion.localOpen], ["p0_runtime_lifecycle"],
+    "a aberta precisa ser NOMEADA — um `false` sozinho manda procurar")
 })
 
 test("a certificação continua exigindo TUDO — e é separada do trabalho local", async () => {

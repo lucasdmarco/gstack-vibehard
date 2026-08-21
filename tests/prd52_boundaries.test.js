@@ -214,10 +214,25 @@ test("MUTAÇÃO: promoção automática e aplicação ao workspace reprovam em q
  * ver. Quem está fora RECEBE a função pela fachada e a passa como parâmetro —
  * parâmetro não é export, e a fronteira não o toca.
  */
-test("a fatia do porto de drift libera só o verificador e seu contrato", async () => {
+test("a fatia do porto de drift libera o verificador, seu contrato e a derivação dos anchors", async () => {
   const { CAPACIDADES_OPERACIONAIS } = await B()
   const porFatia = (f) => CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia === f).map((c) => c.nome).sort()
-  assert.deepEqual(porFatia("S54.4f"), ["problemasDoVeredito", "verificarDrift"])
+  // `anchorsDaMissao` entrou na integração: ela deriva da MISSÃO os quatro
+  // valores que o verificador recebe. Deixá-la de fora da tabela seria abrir a
+  // exceção "é função pequena" — e é justamente a função pequena que, escrita
+  // fora do território, derivaria os anchors que convêm a quem a escreveu.
+  assert.deepEqual(porFatia("S54.4f"), ["anchorsDaMissao", "problemasDoVeredito", "verificarDrift"])
+})
+
+test("MUTAÇÃO: derivar anchors FORA do território reprova", async () => {
+  const { violacoesDaFronteira } = await B()
+  await comRepo({
+    "src/dream/meus-anchors.js": "export const anchorsDaMissao = (m) => ({ ...m })\n",
+  }, (dir) => {
+    const v = violacoesDaFronteira(dir)
+    assert.ok(v.some((x) => x.rule === "implementacao_fora_do_territorio" && /anchorsDaMissao/.test(x.detail)),
+      `esperava violação de território, veio ${JSON.stringify(v)}`)
+  })
 })
 
 test("MUTAÇÃO: uma segunda régua de drift FORA do território reprova", async () => {

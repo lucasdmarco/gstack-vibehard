@@ -424,3 +424,107 @@ test("o módulo REGISTRA e não age: sem spawn, sem disco, sem relógio, sem sor
   assert.deepEqual([...TIPOS_DE_EVENTO].sort(),
     ["cancelled", "checkpoint", "failed", "intent", "succeeded", "timed_out"])
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// S54.4f — O REPLAY COBRA OS ANCHORS DA MISSÃO
+//
+// A quinta obrigação do §2.2 exige que o replay VALIDE `sourceCommit` e
+// `workspaceSnapshotHash` antes de reexecutar. A cadeia de hash já provava que
+// o journal não foi mexido; ela não dizia nada sobre QUAL árvore ele descreve.
+// Um journal perfeitamente íntegro de outra árvore passava.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const COMMIT = "a".repeat(40)
+const SNAP = "b".repeat(64)
+const missaoDeM1 = { missionId: "m1", sourceCommit: COMMIT, workspaceSnapshotHash: SNAP }
+
+const intentAncorado = (extra = {}) => intent({
+  sourceCommit: COMMIT, workspaceSnapshotHash: SNAP, graphHash: "g1", observationHash: "obs1", ...extra,
+})
+
+test("o intent CARREGA os quatro anchors, e eles entram na cadeia de hash", () => {
+  const { j } = comIntent(intentAncorado())
+  const ev = j.events[0]
+  assert.equal(ev.sourceCommit, COMMIT)
+  assert.equal(ev.workspaceSnapshotHash, SNAP)
+  assert.equal(ev.graphHash, "g1")
+  assert.equal(ev.observationHash, "obs1")
+
+  // TROCAR UM ANCHOR MUDA O HASH. Sem isso, os anchors seriam adorno: alguém
+  // reescreveria `sourceCommit` no disco e a cadeia continuaria fechando.
+  const adulterado = j.events.map((e) => ({ ...e, sourceCommit: "c".repeat(40) }))
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: adulterado }), /hash/i)
+})
+
+test("REPLAY sem missão reconstrói — ler journal órfão é diagnóstico legítimo", () => {
+  const { j } = comIntent(intentAncorado())
+  const r = replayDoJournal({ missionId: "m1", events: [...j.events] })
+  assert.equal(r.journal.headHash, j.headHash)
+})
+
+test("REPLAY com a missão CERTA reconstrói idêntico — caminho válido preservado", () => {
+  const { j } = comIntent(intentAncorado())
+  const r = replayDoJournal({ missionId: "m1", events: [...j.events], missao: missaoDeM1 })
+  assert.equal(r.journal.headHash, j.headHash)
+  assert.equal(r.journal.events.length, j.events.length)
+})
+
+test("CONTROLE NEGATIVO: `sourceCommit` DIVERGENTE recusa o replay, e nomeia o campo", () => {
+  const { j } = comIntent(intentAncorado())
+  assert.throws(
+    () => replayDoJournal({ missionId: "m1", events: [...j.events], missao: { ...missaoDeM1, sourceCommit: "c".repeat(40) } }),
+    /intent de outra árvore.*`sourceCommit`/s,
+  )
+})
+
+test("CONTROLE NEGATIVO: `workspaceSnapshotHash` DIVERGENTE recusa o replay", () => {
+  const { j } = comIntent(intentAncorado())
+  assert.throws(
+    () => replayDoJournal({ missionId: "m1", events: [...j.events], missao: { ...missaoDeM1, workspaceSnapshotHash: "d".repeat(64) } }),
+    /intent de outra árvore.*`workspaceSnapshotHash`/s,
+  )
+})
+
+test("MUTATION CONTROL: o MESMO replay, com o anchor corrigido, passa", () => {
+  // Cada recusa acima tem um par que só difere no campo comparado. Se alguém
+  // apagar uma das comparações, o par continua verde e a recusa fica vermelha —
+  // é assim que se sabe QUAL comparação sumiu.
+  const { j } = comIntent(intentAncorado())
+  for (const campo of ["sourceCommit", "workspaceSnapshotHash"]) {
+    const r = replayDoJournal({ missionId: "m1", events: [...j.events], missao: { ...missaoDeM1, [campo]: missaoDeM1[campo] } })
+    assert.equal(r.journal.headHash, j.headHash, `${campo} igual deveria reconstruir`)
+  }
+})
+
+test("intent de OUTRA MISSÃO no meio de um journal íntegro é recusado", () => {
+  // A cadeia fecha — o evento foi encadeado de verdade. O que o denuncia é o
+  // anchor, e é exatamente esse o buraco que a cadeia sozinha não via.
+  const a = registrarTentativa(journal(), intentAncorado())
+  const b = registrarTentativa(a.journal, intentAncorado({
+    idempotencyKey: "k2", sourceCommit: "c".repeat(40), at: T(1),
+  }))
+  assert.equal(verificarIntegridade(b.journal).length, 0, "a cadeia está íntegra — o problema não é de hash")
+  assert.throws(
+    () => replayDoJournal({ missionId: "m1", events: [...b.journal.events], missao: missaoDeM1 }),
+    /seq 1: `sourceCommit`/,
+  )
+})
+
+test("ANCHOR AUSENTE não vira anchor válido: intent antigo, sem os campos, não é acusado de divergir", () => {
+  // Journal escrito antes da S54.4f tem `null` nos quatro campos. `null` não é
+  // "outra árvore" — é "não registrou". Acusá-lo de divergência diria a coisa
+  // errada; o que o §2.2 cobra da AUSÊNCIA é o DoD, não o replay.
+  const { j } = comIntent()
+  assert.equal(j.events[0].sourceCommit, null)
+  const r = replayDoJournal({ missionId: "m1", events: [...j.events], missao: missaoDeM1 })
+  assert.equal(r.journal.headHash, j.headHash)
+})
+
+test("REPLAY não executa nada — nem com anchors, nem com missão", () => {
+  const { j } = comIntent(intentAncorado())
+  const r = replayDoJournal({ missionId: "m1", events: [...j.events], missao: missaoDeM1 })
+  // Reconstruir é reaplicar EVENTOS. Se `replayDoJournal` chamasse efeito, o
+  // ledger reconstruído teria mais eventos do que o original.
+  assert.equal(r.journal.events.length, j.events.length)
+  assert.deepEqual(r.journal.events.map((e) => e.type), j.events.map((e) => e.type))
+})
