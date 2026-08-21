@@ -103,3 +103,16 @@ export {
   RESIDUOS_IGNORADOS,
   ESPECIES_DE_MUDANCA,
 } from "./drift.js"
+
+export {
+  // S54.4e — adjudicação e promoção (DECIDE; não aplica)
+  adjudicarPromocao,
+  registrarPromocao,
+  revogarPromocao,
+  estadoDaPromocao,
+  PROMOTION_SCHEMA,
+  ESTADOS_DA_PROMOCAO,
+  AUTORIDADES_DE_PROMOCAO,
+  CAMPOS_DA_PROMOCAO,
+  DIMENSOES_BLOQUEANTES,
+} from "./promotion.js"
