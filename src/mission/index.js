@@ -79,3 +79,11 @@ export {
   TIPOS_DE_EVENTO,
   TIPOS_TERMINAIS,
 } from "./journal.js"
+
+export {
+  // S54.4d — executor de UMA tentativa (adapter INJETADO; at-most-once)
+  executarTentativa,
+  MISSION_EXECUTOR_SCHEMA,
+  RESULTADOS_DO_EXECUTOR,
+  DESFECHOS_DO_ADAPTER,
+} from "./executor.js"
