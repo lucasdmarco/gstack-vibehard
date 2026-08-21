@@ -63,15 +63,19 @@ export {
 } from "./task-graph.js"
 
 export {
-  // S54.4d — journal (REGISTRA; não age)
+  // S54.4d — journal append-only com cadeia de hash (REGISTRA; não age)
   abrirJournal,
   registrarTentativa,
   registrarResultado,
   registrarCheckpoint,
+  projetarCheckpoint,
   estadoDoJournal,
   replayDoJournal,
+  verificarIntegridade,
+  journalIntegro,
+  desfechoDe,
   impressaoDoJournal,
   MISSION_JOURNAL_SCHEMA,
   TIPOS_DE_EVENTO,
-  DESFECHOS,
+  TIPOS_TERMINAIS,
 } from "./journal.js"

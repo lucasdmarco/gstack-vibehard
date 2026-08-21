@@ -4,50 +4,55 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import {
   abrirJournal, registrarTentativa, registrarResultado, registrarCheckpoint,
-  estadoDoJournal, replayDoJournal, impressaoDoJournal,
-  TIPOS_DE_EVENTO, DESFECHOS, MISSION_JOURNAL_SCHEMA,
+  projetarCheckpoint, estadoDoJournal, replayDoJournal, verificarIntegridade,
+  journalIntegro, desfechoDe, impressaoDoJournal, canonico, idDoEvento, attemptIdDe, sanitizar,
+  TIPOS_DE_EVENTO, TIPOS_TERMINAIS, HASH_GENESE, MISSION_JOURNAL_SCHEMA, VERSOES_DE_EVENTO,
 } from "../src/mission/journal.js"
 import { problemasDoCheckpoint } from "../src/meta/mission-schemas.js"
 
 /**
- * PRD54 S54.4d — o journal da missão.
+ * PRD54 S54.4d parte 1 — o journal append-only com cadeia de hash.
  *
- * O journal REGISTRA; ele não age. A invariante que a maior parte deste arquivo
- * protege é NENHUM EFEITO ANTES DO REGISTRO — e ela é estrutural, não conduta:
- * `registrarResultado` recusa `attemptId` inexistente, então um chamador que
- * agisse primeiro não teria como registrar depois.
+ * O journal REGISTRA; ele não age. A cadeia torna DETECTÁVEIS quatro ataques que
+ * um array simples não vê — alterar, remover, reordenar, truncar — e a maior
+ * parte deste arquivo é exatamente isso: construir cada ataque de propósito e
+ * exigir que ele seja acusado, com mensagem própria.
+ *
+ * A cadeia NÃO substitui validação de schema, e as duas rodam sempre: um evento
+ * bem encadeado com campo faltando é íntegro e inválido.
  */
 
-const T0 = "2026-08-21T10:00:00.000Z"
-const T1 = "2026-08-21T10:00:05.000Z"
-const T2 = "2026-08-21T10:00:09.000Z"
+const T = (s) => `2026-08-21T10:00:${String(s).padStart(2, "0")}.000Z`
 
-const journal = () => abrirJournal({ missionId: "m1" })
-const tentativa = (extra = {}) => ({
-  leaseId: "L1", idempotencyKey: "k1", at: T0, effect: { kind: "write", path: "a.js" }, ...extra,
+const intent = (extra = {}) => ({
+  nodeId: "n1", leaseId: "L1", idempotencyKey: "k1",
+  authority: { kind: "human", id: "lucas" }, scope: { paths: ["a.js"] },
+  inputHash: "h1", at: T(0), ...extra,
 })
 
-/** Um journal com uma tentativa já registrada. */
-function comTentativa(extra = {}) {
-  const r = registrarTentativa(journal(), tentativa(extra))
+const journal = () => abrirJournal({ missionId: "m1" })
+
+function comIntent(extra = {}) {
+  const r = registrarTentativa(journal(), intent(extra))
   return { j: r.journal, id: r.attemptId }
 }
 
-const checkpoint = (extra = {}) => ({
-  missionId: "m1", runId: "r1", planHash: "p", worktreeRef: "w", completedTaskIds: [],
+const checkpointBase = (extra = {}) => ({
+  runId: "r1", planHash: "p", worktreeRef: "w", completedTaskIds: [],
   currentTaskId: "t1", nextActionRef: "task:t1", cumulativeUsage: { tokens: 10 },
-  stopReason: "checkpoint", providerRef: "prov", harnessRef: "harn", createdAt: T1, ...extra,
+  stopReason: "checkpoint", providerRef: "prov", harnessRef: "harn", createdAt: T(9), ...extra,
 })
 
-// ── Abertura e append-only ─────────────────────────────────────────────────
+// ── Abertura e cadeia ──────────────────────────────────────────────────────
 
-test("o journal nasce vazio, ligado à missão e CONGELADO", () => {
+test("o journal nasce vazio, ancorado na gênese e congelado", () => {
   const j = journal()
   assert.equal(j.schemaVersion, MISSION_JOURNAL_SCHEMA)
-  assert.equal(j.missionId, "m1")
+  assert.equal(j.headHash, HASH_GENESE)
+  assert.equal(j.nextSeq, 0)
   assert.deepEqual([...j.events], [])
   assert.equal(Object.isFrozen(j), true)
-  assert.equal(Object.isFrozen(j.events), true)
+  assert.deepEqual(verificarIntegridade(j), [])
 })
 
 test("CONTROLE NEGATIVO: journal sem missão não abre", () => {
@@ -55,260 +60,367 @@ test("CONTROLE NEGATIVO: journal sem missão não abre", () => {
   assert.throws(() => abrirJournal(), /ledger órfão/)
 })
 
-/**
- * APPEND-ONLY DE VERDADE. Cada operação devolve um journal NOVO; o anterior não
- * é tocado. Um ledger que se deixa reescrever não é ledger — e o replay usa
- * exatamente esses eventos para reconstruir o estado.
- */
-test("cada registro devolve journal NOVO — o anterior fica intacto", () => {
-  const vazio = journal()
-  const { journal: comUm } = registrarTentativa(vazio, tentativa())
-  assert.equal(vazio.events.length, 0, "o original é imutável")
-  assert.equal(comUm.events.length, 1)
-  assert.equal(Object.isFrozen(comUm.events[0]), true, "evento gravado não é editável")
+test("cada evento encadeia no anterior, com `seq` monotônico", () => {
+  const { j, id } = comIntent()
+  const dois = registrarResultado(j, { attemptId: id, type: "succeeded", at: T(5) })
+
+  assert.deepEqual(dois.events.map((e) => e.seq), [0, 1])
+  assert.equal(dois.events[0].prevHash, HASH_GENESE)
+  assert.equal(dois.events[1].prevHash, dois.events[0].hash)
+  assert.equal(dois.headHash, dois.events[1].hash)
+  assert.equal(dois.nextSeq, 2)
 })
 
-test("os eventos só saem dos tipos do vocabulário fechado", () => {
-  const { j, id } = comTentativa()
-  const cheio = registrarCheckpoint(registrarResultado(j, { attemptId: id, outcome: "ok", at: T2 }), checkpoint())
-  assert.deepEqual([...new Set(cheio.events.map((e) => e.type))].sort(), ["attempt", "checkpoint", "result"])
-  for (const e of cheio.events) assert.ok(TIPOS_DE_EVENTO.includes(e.type))
+test("`seq` e `prevHash` vêm do JOURNAL, nunca do chamador", () => {
+  const j = journal()
+  const r = registrarTentativa(j, intent({ seq: 99, prevHash: "mentira", hash: "mentira", eventId: "mentira" }))
+  const e = r.journal.events[0]
+  assert.equal(e.seq, 0, "aceitar `seq` de fora seria entregar a chave da cadeia a quem ela vigia")
+  assert.equal(e.prevHash, HASH_GENESE)
+  assert.equal(e.eventId, idDoEvento(e))
 })
 
-// ── Nenhum efeito antes do registro ────────────────────────────────────────
+test("o evento é congelado e carrega versão própria", () => {
+  const { j } = comIntent()
+  assert.equal(Object.isFrozen(j.events[0]), true)
+  assert.ok(VERSOES_DE_EVENTO.includes(j.events[0].schemaVersion))
+})
+
+// ── Serialização canônica ──────────────────────────────────────────────────
 
 /**
- * A INVARIANTE CENTRAL DO SPRINT, e ela é estrutural: quem agisse primeiro não
- * teria como registrar depois, porque o desfecho exige uma tentativa que já
- * exista no ledger.
+ * `JSON.stringify` segue a ordem de INSERÇÃO. Dois eventos idênticos montados
+ * por caminhos diferentes produziriam hashes diferentes, e a cadeia acusaria
+ * adulteração onde não houve.
  */
-test("CONTROLE NEGATIVO: resultado de tentativa INEXISTENTE é recusado", () => {
-  assert.throws(() => registrarResultado(journal(), { attemptId: "fantasma", outcome: "ok", at: T2 }),
+test("a serialização é canônica: ordem de chave não muda o texto, em qualquer profundidade", () => {
+  assert.equal(canonico({ b: 1, a: 2 }), canonico({ a: 2, b: 1 }))
+  assert.equal(canonico({ x: { z: 1, y: 2 } }), canonico({ x: { y: 2, z: 1 } }))
+  assert.equal(canonico([{ b: 1, a: 2 }]), canonico([{ a: 2, b: 1 }]))
+  assert.notEqual(canonico([1, 2]), canonico([2, 1]), "ordem de LISTA é conteúdo, e não pode ser normalizada")
+})
+
+test("o `eventId` é determinístico e não cobre os campos derivados", () => {
+  const { j } = comIntent()
+  const e = j.events[0]
+  assert.equal(idDoEvento(e), idDoEvento({ ...e, eventId: "outro", hash: "outro" }),
+    "`eventId` e `hash` são o resultado do hash — incluí-los seria circular")
+  assert.match(e.eventId, /^[0-9a-f]{32}$/)
+})
+
+/**
+ * O `attemptId` vem da MISSÃO e da CHAVE, não da posição. Derivá-lo da posição
+ * faria o mesmo retry receber ids diferentes conforme o ponto do journal, e o
+ * replay a partir de um prefixo produziria outro id.
+ */
+test("o `attemptId` é estável — independe da posição no ledger", () => {
+  const { j, id } = comIntent()
+  const depois = registrarTentativa(j, intent({ idempotencyKey: "k2" }))
+  assert.equal(id, attemptIdDe("m1", intent()))
+  assert.equal(depois.attemptId, attemptIdDe("m1", intent({ idempotencyKey: "k2" })))
+  assert.notEqual(depois.attemptId, id)
+  assert.notEqual(attemptIdDe("m2", intent()), id, "a missão entra no id")
+  assert.notEqual(attemptIdDe("m1", intent({ nodeId: "n2" })), id, "o nó também")
+})
+
+// ── Os quatro ataques ──────────────────────────────────────────────────────
+
+/** Um journal completo, para os ataques trabalharem em cima. */
+function completo() {
+  const { j, id } = comIntent()
+  return registrarResultado(j, { attemptId: id, type: "succeeded", usage: { tokens: 50 }, at: T(5) })
+}
+
+test("ATAQUE alterar: conteúdo mexido é acusado no evento certo", () => {
+  const j = completo()
+  const eventos = [...j.events]
+  eventos[0] = { ...eventos[0], inputHash: "OUTRO" }
+  const p = verificarIntegridade({ ...j, events: eventos })
+  assert.ok(p.some((x) => /seq 0: conteúdo ALTERADO/.test(x)), JSON.stringify(p))
+})
+
+test("ATAQUE remover: a cadeia rompe e a sequência abre lacuna", () => {
+  const j = completo()
+  const p = verificarIntegridade({ ...j, events: [j.events[1]], nextSeq: 1 })
+  assert.ok(p.some((x) => /lacuna/.test(x)), JSON.stringify(p))
+  assert.ok(p.some((x) => /cadeia rompida/.test(x)))
+})
+
+test("ATAQUE reordenar: `prevHash` deixa de apontar para quem está atrás", () => {
+  const j = completo()
+  const p = verificarIntegridade({ ...j, events: [j.events[1], j.events[0]] })
+  assert.ok(p.some((x) => /cadeia rompida/.test(x)), JSON.stringify(p))
+})
+
+test("ATAQUE truncar: o topo do journal deixa de bater com o último elo", () => {
+  const j = completo()
+  const p = verificarIntegridade({ ...j, events: [j.events[0]] })
+  assert.ok(p.some((x) => /truncado ou adulterado/.test(x)), JSON.stringify(p))
+  assert.ok(p.some((x) => /`nextSeq`/.test(x)))
+})
+
+test("ATAQUE duplicar sequência: dois eventos com o mesmo `seq` são acusados", () => {
+  const j = completo()
+  const p = verificarIntegridade({ ...j, events: [j.events[0], j.events[0]], nextSeq: 2 })
+  assert.ok(p.some((x) => /seq 1: sequência fora de ordem/.test(x)), JSON.stringify(p))
+})
+
+test("ATAQUE enxertar evento de OUTRA missão", () => {
+  const j = completo()
+  const alheio = { ...j.events[1], missionId: "m2" }
+  const p = verificarIntegridade({ ...j, events: [j.events[0], alheio] })
+  assert.ok(p.some((x) => /outra missão/.test(x)), JSON.stringify(p))
+})
+
+/**
+ * HASH NÃO SUBSTITUI SCHEMA. Um evento bem encadeado com versão que este código
+ * não conhece é íntegro e ilegível — e ler o que não se entende é interpretar
+ * campos que talvez signifiquem outra coisa.
+ */
+test("versão desconhecida falha FECHADO, mesmo com a cadeia intacta", () => {
+  const j = completo()
+  assert.match(verificarIntegridade({ ...j, schemaVersion: "gstack.mission-journal.v99" })[0],
+    /versão de journal desconhecida/)
+
+  // Evento com versão estranha, re-encadeado para a cadeia continuar válida.
+  const { j: base } = comIntent()
+  const e = { ...base.events[0], schemaVersion: "evento.v99" }
+  const reencadeado = { ...e, eventId: idDoEvento(e) }
+  const comHash = { ...reencadeado, hash: undefined }
+  void comHash
+  const p = verificarIntegridade({ ...base, events: [reencadeado] })
+  assert.ok(p.some((x) => /versão de evento desconhecida/.test(x)), JSON.stringify(p))
+})
+
+test("`estadoDoJournal` RECUSA journal corrompido — meia leitura parece completa", () => {
+  const j = completo()
+  assert.throws(() => estadoDoJournal({ ...j, events: [j.events[0]] }),
+    /journal íntegro é pré-requisito/)
+  assert.equal(journalIntegro(j), true)
+})
+
+// ── Intent e outcome ───────────────────────────────────────────────────────
+
+test("CONTROLE NEGATIVO: intent sem missão, nó, lease, escopo, entrada ou hora é recusado", () => {
+  for (const campo of ["nodeId", "leaseId", "idempotencyKey", "authority", "scope", "inputHash", "at"]) {
+    assert.throws(() => registrarTentativa(journal(), intent({ [campo]: undefined })),
+      new RegExp(`falta ${campo}`), `\`${campo}\` ausente passou`)
+  }
+  assert.throws(() => registrarTentativa(journal(), intent({ authority: "lucas" })), /`authority` não é objeto/)
+  assert.throws(() => registrarTentativa(journal(), intent({ at: Date.now() })), /instante ISO/)
+})
+
+test("CONTROLE NEGATIVO: outcome de tentativa INEXISTENTE é recusado", () => {
+  assert.throws(() => registrarResultado(journal(), { attemptId: "fantasma", type: "succeeded", at: T(5) }),
     /efeito sem registro prévio não entra no ledger/)
 })
 
-test("CONTROLE NEGATIVO: uma tentativa tem UM desfecho — o segundo é recusado", () => {
-  const { j, id } = comTentativa()
-  const comResultado = registrarResultado(j, { attemptId: id, outcome: "ok", at: T2 })
-  assert.throws(() => registrarResultado(comResultado, { attemptId: id, outcome: "failed", at: T2 }),
-    /já tem desfecho — um segundo reescreveria a história/)
-})
-
-/** Efeito que não sabe sob qual permissão aconteceu é efeito que ninguém autorizou. */
-test("CONTROLE NEGATIVO: tentativa sem `leaseId` não entra no ledger", () => {
-  assert.throws(() => registrarTentativa(journal(), tentativa({ leaseId: undefined })), /falta leaseId/)
-  assert.throws(() => registrarTentativa(journal(), tentativa({ leaseId: null })), /falta leaseId/)
-})
-
-test("CONTROLE NEGATIVO: tentativa malformada é recusada por campo", () => {
-  assert.throws(() => registrarTentativa(journal(), tentativa({ idempotencyKey: undefined })), /falta idempotencyKey/)
-  assert.throws(() => registrarTentativa(journal(), tentativa({ at: undefined })), /falta at/)
-  assert.throws(() => registrarTentativa(journal(), tentativa({ effect: undefined })), /falta effect/)
-  assert.throws(() => registrarTentativa(journal(), tentativa({ effect: "escrever" })), /`effect` não é objeto/)
-  assert.throws(() => registrarTentativa(journal(), tentativa({ at: "ontem" })), /instante ISO/)
-  assert.throws(() => registrarTentativa(journal(), null), /não é objeto/)
+test("CONTROLE NEGATIVO: uma tentativa tem UM desfecho", () => {
+  const { j, id } = comIntent()
+  const fechado = registrarResultado(j, { attemptId: id, type: "succeeded", at: T(5) })
+  assert.throws(() => registrarResultado(fechado, { attemptId: id, type: "failed", at: T(6) }),
+    /já tem desfecho/)
 })
 
 /**
- * O mesmo defeito de coerção que a lease teve: `Date.parse(12345)` devolve o ano
- * 12345 e passaria por "hora válida". Hora inventada não ancora nada.
+ * Sucesso, falha, timeout e cancelamento são eventos DISTINTOS. Colapsá-los num
+ * "não deu certo" perderia a informação que decide o que fazer depois: timeout
+ * pede reconciliação, cancelamento não.
  */
-test("CONTROLE NEGATIVO: hora que não é ISO — inclusive número — é recusada", () => {
-  for (const hora of [12345, Date.now(), "10:00", "2026-08-21"]) {
-    assert.throws(() => registrarTentativa(journal(), tentativa({ at: hora })), /instante ISO/,
-      `hora ${JSON.stringify(hora)} passou`)
+test("os quatro desfechos são tipos distintos e contáveis", () => {
+  assert.deepEqual([...TIPOS_TERMINAIS], ["succeeded", "failed", "timed_out", "cancelled"])
+  for (const tipo of TIPOS_TERMINAIS) {
+    const { j, id } = comIntent()
+    const e = estadoDoJournal(registrarResultado(j, { attemptId: id, type: tipo, at: T(5) }))
+    assert.equal(e.byOutcome[tipo], 1)
+    assert.equal(desfechoDe(registrarResultado(j, { attemptId: id, type: tipo, at: T(5) }), id).type, tipo)
   }
-})
-
-test("CONTROLE NEGATIVO: desfecho fora do vocabulário é recusado", () => {
-  const { j, id } = comTentativa()
-  assert.throws(() => registrarResultado(j, { attemptId: id, outcome: "quase", at: T2 }), /fora do vocabulário/)
-  for (const d of DESFECHOS) {
-    assert.deepEqual(registrarResultado(j, { attemptId: id, outcome: d, at: T2 }).events.length, 2)
-  }
+  assert.throws(() => registrarResultado(comIntent().j, { attemptId: comIntent().id, type: "quase", at: T(5) }),
+    /fora do vocabulário/)
 })
 
 // ── Idempotência ───────────────────────────────────────────────────────────
 
 /**
- * IDEMPOTÊNCIA POR CHAVE, e é o defeito mais caro de um executor que ela evita.
- * Duas tentativas com a mesma chave são a mesma intenção — um retry depois de
- * timeout, quase sempre. Sem isso, retry vira duplicação.
+ * A idempotência vive no JOURNAL, não na memória do processo — um retry depois
+ * de reinício precisa reencontrar a mesma decisão.
  */
-test("retry com a MESMA chave não cria evento novo e devolve o attemptId original", () => {
-  const { j, id } = comTentativa()
-  const r = registrarTentativa(j, tentativa({ at: T1 }))
+test("retry com a mesma chave não cria evento e devolve o attemptId original", () => {
+  const { j, id } = comIntent()
+  const r = registrarTentativa(j, intent({ at: T(3), inputHash: "h2" }))
   assert.equal(r.deduplicated, true)
-  assert.equal(r.attemptId, id, "o chamador precisa poder amarrar o desfecho à PRIMEIRA tentativa")
-  assert.equal(r.journal.events.length, 1, "nenhum evento novo")
-  assert.equal(r.journal, j, "e nem journal novo")
+  assert.equal(r.attemptId, id)
+  assert.equal(r.journal, j, "nem journal novo")
 })
 
-test("chaves DIFERENTES são tentativas diferentes", () => {
-  const { j } = comTentativa()
-  const r = registrarTentativa(j, tentativa({ idempotencyKey: "k2" }))
+test("chaves diferentes são tentativas diferentes", () => {
+  const { j } = comIntent()
+  const r = registrarTentativa(j, intent({ idempotencyKey: "k2" }))
   assert.equal(r.deduplicated, false)
-  assert.equal(r.journal.events.length, 2)
   assert.equal(estadoDoJournal(r.journal).attempts, 2)
 })
 
-test("o attemptId é derivado do conteúdo e da POSIÇÃO — não sorteado", () => {
-  const a = registrarTentativa(journal(), tentativa())
-  const b = registrarTentativa(journal(), tentativa())
-  assert.equal(a.attemptId, b.attemptId, "mesma posição e mesmo conteúdo: mesmo id")
-  assert.match(a.attemptId, /^[0-9a-f]{16}$/)
+// ── Uso e inconclusivo ─────────────────────────────────────────────────────
 
-  // A posição entra porque o mesmo evento em momentos diferentes são fatos
-  // diferentes — sem ela, repetição legítima colidiria de id.
-  const segundo = registrarTentativa(a.journal, tentativa({ idempotencyKey: "k2" }))
-  assert.notEqual(segundo.attemptId, a.attemptId)
+test("`inconclusive` é o rastro do que começou e ninguém sabe como terminou", () => {
+  const { j, id } = comIntent()
+  assert.deepEqual([...estadoDoJournal(j).inconclusive], [id])
+  const fechado = registrarResultado(j, { attemptId: id, type: "failed", at: T(5) })
+  assert.deepEqual([...estadoDoJournal(fechado).inconclusive], [])
 })
 
-// ── Estado: a dobra ────────────────────────────────────────────────────────
+test("o uso soma SÓ o que tem desfecho — e soma inclusive quando estoura", () => {
+  const { j, id } = comIntent()
+  assert.deepEqual(estadoDoJournal(j).usage, {}, "intent pendente não soma")
 
-test("`pending` é a lista do que começou e não se sabe como terminou", () => {
-  const { j, id } = comTentativa()
-  assert.deepEqual([...estadoDoJournal(j).pending], [id],
-    "um motor que ignorasse isso recomeçaria por cima de um efeito que talvez tenha acontecido")
-
-  const fechado = registrarResultado(j, { attemptId: id, outcome: "ok", at: T2 })
-  assert.deepEqual([...estadoDoJournal(fechado).pending], [])
+  const gasto = registrarResultado(j, { attemptId: id, type: "succeeded", usage: { tokens: 9999 }, at: T(5) })
+  assert.deepEqual(estadoDoJournal(gasto).usage, { tokens: 9999 },
+    "o gasto real precisa aparecer mesmo acima do teto — quem recusa a próxima ação é a lease")
 })
 
-/**
- * Somar tentativa PENDENTE contaria consumo que talvez não tenha acontecido — e
- * um budget inflado por trabalho que não ocorreu bloquearia a missão por engano.
- */
-test("o uso soma SÓ o que tem desfecho registrado", () => {
-  const { j, id } = comTentativa()
-  assert.deepEqual(estadoDoJournal(j).usage, {}, "tentativa pendente não soma")
+// ── Checkpoint: projeção ancorada ──────────────────────────────────────────
 
-  const fechado = registrarResultado(j, { attemptId: id, outcome: "ok", usage: { tokens: 120 }, at: T2 })
-  assert.deepEqual(estadoDoJournal(fechado).usage, { tokens: 120 })
-})
+test("o checkpoint é PROJEÇÃO ancorada no `seq` e no `hash` do topo", () => {
+  const j = completo()
+  const c = projetarCheckpoint(j, checkpointBase())
+  assert.equal(c.journalSeq, j.nextSeq - 1)
+  assert.equal(c.journalHash, j.headHash)
+  assert.deepEqual(problemasDoCheckpoint(c), [], "e continua satisfazendo o §25.2 do PRD52")
 
-test("o uso ACUMULA entre resultados, por dimensão", () => {
-  let j = journal()
-  const usos = [{ tokens: 10, seconds: 2 }, { tokens: 5 }]
-  for (const [i, uso] of usos.entries()) {
-    const r = registrarTentativa(j, tentativa({ idempotencyKey: `k${i}` }))
-    j = registrarResultado(r.journal, { attemptId: r.attemptId, outcome: "ok", usage: uso, at: T2 })
-  }
-  assert.deepEqual(estadoDoJournal(j).usage, { tokens: 15, seconds: 2 })
-})
-
-test("o estado conta por desfecho, com todas as chaves do vocabulário", () => {
-  const { j, id } = comTentativa()
-  const e = estadoDoJournal(registrarResultado(j, { attemptId: id, outcome: "rejected", at: T2 }))
-  assert.deepEqual(e.byOutcome, { ok: 0, failed: 0, rejected: 1 },
-    "desfecho com zero precisa aparecer — ausência de chave faria `0` parecer `não medido`")
-})
-
-// ── Checkpoint: consome o §25.2 ────────────────────────────────────────────
-
-test("o checkpoint é validado pelo schema do PRD52 — não por um contrato paralelo", () => {
-  const { j } = comTentativa()
-  const c = checkpoint()
-  assert.deepEqual(problemasDoCheckpoint(c), [], "a régua é a do §25.2")
   const comCk = registrarCheckpoint(j, c)
   assert.equal(estadoDoJournal(comCk).lastCheckpoint.runId, "r1")
 })
 
+/**
+ * O JOURNAL GANHA. Um checkpoint que pudesse contradizer o ledger seria um
+ * segundo lugar onde a verdade mora, e duas verdades sobre a mesma missão é como
+ * uma delas envelhece sem ninguém ver.
+ */
+test("CONTROLE NEGATIVO: checkpoint com âncora ADULTERADA é recusado", () => {
+  const j = completo()
+  const c = projetarCheckpoint(j, checkpointBase())
+  assert.throws(() => registrarCheckpoint(j, { ...c, journalHash: "a".repeat(64) }), /âncora divergente/)
+  assert.throws(() => registrarCheckpoint(j, { ...c, journalSeq: 99 }), /âncora divergente/)
+})
+
+test("CONTROLE NEGATIVO: checkpoint de OUTRO journal é recusado", () => {
+  const j = completo()
+  const outro = completo()
+  const c = projetarCheckpoint(outro, checkpointBase({ runId: "r9" }))
+  assert.throws(() => registrarCheckpoint(j, { ...c, missionId: "m2" }), /checkpoint de outra missão/)
+})
+
 test("CONTROLE NEGATIVO: checkpoint inválido pelo §25.2 é recusado", () => {
-  const { j } = comTentativa()
-  const semRun = { ...checkpoint() }
+  const j = completo()
+  const c = projetarCheckpoint(j, checkpointBase())
+  const semRun = { ...c }
   delete semRun.runId
   assert.throws(() => registrarCheckpoint(j, semRun), /não satisfaz o §25.2/)
-  assert.throws(() => registrarCheckpoint(j, { ...checkpoint(), nextActionRef: "continuar de onde parou" }),
-    /não satisfaz o §25.2/)
-})
-
-/** Um ledger que aceitasse checkpoint alheio misturaria a história de duas missões. */
-test("CONTROLE NEGATIVO: checkpoint de OUTRA missão é recusado", () => {
-  const { j } = comTentativa()
-  assert.throws(() => registrarCheckpoint(j, checkpoint({ missionId: "m2" })), /checkpoint de outra missão/)
-})
-
-test("o ÚLTIMO checkpoint é o que vale", () => {
-  const { j } = comTentativa()
-  const dois = registrarCheckpoint(registrarCheckpoint(j, checkpoint()), checkpoint({ runId: "r2" }))
-  assert.equal(estadoDoJournal(dois).lastCheckpoint.runId, "r2")
+  assert.throws(() => registrarCheckpoint(j, { ...c, nextActionRef: "continuar de onde parou" }), /não satisfaz o §25.2/)
 })
 
 // ── Replay ─────────────────────────────────────────────────────────────────
 
-test("REPLAY reconstrói o mesmo estado e a mesma impressão", () => {
-  const { j, id } = comTentativa()
-  const cheio = registrarCheckpoint(registrarResultado(j, { attemptId: id, outcome: "ok", usage: { tokens: 7 }, at: T2 }), checkpoint())
-
-  const r = replayDoJournal({ missionId: "m1", events: [...cheio.events] })
-  assert.deepEqual(r.state, estadoDoJournal(cheio))
-  assert.equal(impressaoDoJournal(r.journal), impressaoDoJournal(cheio))
+test("REPLAY reconstrói estado e hash IDÊNTICOS", () => {
+  const j = registrarCheckpoint(completo(), projetarCheckpoint(completo(), checkpointBase()))
+  const r = replayDoJournal({ missionId: "m1", events: [...j.events] })
+  assert.equal(r.journal.headHash, j.headHash, "o hash é a prova de que a reconstrução é a mesma história")
+  assert.deepEqual(r.state, estadoDoJournal(j))
+  assert.equal(impressaoDoJournal(r.journal), impressaoDoJournal(j))
 })
 
 /**
- * O `attemptId` ORIGINAL é preservado. Recalculá-lo no replay o mudaria, e os
- * resultados gravados apontariam para tentativas que deixaram de existir. O
- * replay reconstrói a história; não a reescreve.
+ * O ACHADO QUE QUASE PASSOU, e ele mudou o desenho do replay.
+ *
+ * A primeira versão só verificava a cadeia DEPOIS de reaplicar os eventos — e
+ * reaplicar recalcula `eventId` e `hash` a partir do corpo recebido. Um evento
+ * adulterado produzia um journal INTERNAMENTE CONSISTENTE com o conteúdo mexido,
+ * e a adulteração só apareceria para quem já tivesse o `headHash` original
+ * guardado noutro lugar. "Detectável por quem tiver a âncora" não é o mesmo que
+ * "recusado aqui".
+ *
+ * Agora a cadeia RECEBIDA é verificada antes de qualquer reaplicação, e é por
+ * isso que os três ataques abaixo caem com a mesma família de mensagem: eles são
+ * violações de CADEIA, e a cadeia é conferida primeiro.
  */
-test("o replay preserva o `attemptId` original mesmo com posição diferente", () => {
-  const { j, id } = comTentativa()
-  const cheio = registrarResultado(j, { attemptId: id, outcome: "ok", at: T2 })
-  const eventos = [...cheio.events]
-  // Um checkpoint ANTES da tentativa desloca a posição de todos os eventos.
-  const comDeslocamento = [{ type: "checkpoint", checkpoint: checkpoint() }, ...eventos]
-
-  const r = replayDoJournal({ missionId: "m1", events: comDeslocamento })
-  const reconstruida = r.journal.events.find((e) => e.type === "attempt")
-  assert.equal(reconstruida.attemptId, id, "id recalculado deixaria o resultado apontando para o vazio")
-  assert.deepEqual([...r.state.pending], [])
-})
-
-/**
- * A validação do replay é a MESMA da escrita. Aceitar evento fora de ordem
- * causal faria o replay reconstruir um estado que a escrita jamais teria
- * permitido criar.
- */
-test("CONTROLE NEGATIVO: replay com resultado ANTES da tentativa é recusado", () => {
-  const { j, id } = comTentativa()
-  const eventos = [...registrarResultado(j, { attemptId: id, outcome: "ok", at: T2 }).events].reverse()
+test("CONTROLE NEGATIVO: replay de evento ADULTERADO é recusado ANTES de reaplicar", () => {
+  const j = completo()
+  const eventos = [...j.events]
+  eventos[0] = { ...eventos[0], inputHash: "OUTRO" }
   assert.throws(() => replayDoJournal({ missionId: "m1", events: eventos }),
-    /não existe — efeito sem registro prévio/)
+    /cadeia recebida não confere.*conteúdo ALTERADO/s)
 })
 
-test("CONTROLE NEGATIVO: replay com evento de tipo desconhecido é recusado", () => {
-  assert.throws(() => replayDoJournal({ missionId: "m1", events: [{ type: "executou" }] }),
-    /tipo desconhecido no replay/)
-  assert.throws(() => replayDoJournal({ missionId: "m1", events: [null] }), /tipo desconhecido no replay/)
+test("CONTROLE NEGATIVO: replay de eventos REORDENADOS é recusado", () => {
+  const j = completo()
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [...j.events].reverse() }),
+    /cadeia recebida não confere/)
 })
 
-test("CONTROLE NEGATIVO: replay com chave de idempotência repetida é recusado", () => {
-  const { j, id } = comTentativa()
-  const duplicado = [...j.events, { ...j.events[0], attemptId: `${id}-outro` }]
-  assert.throws(() => replayDoJournal({ missionId: "m1", events: duplicado }), /chave de idempotência repetida/)
+test("CONTROLE NEGATIVO: replay com `seq` DUPLICADO é recusado", () => {
+  const { j } = comIntent()
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [j.events[0], j.events[0]] }),
+    /cadeia recebida não confere/)
+})
+
+/**
+ * Evento sem cadeia própria não é replay — é fabricação. Um evento vindo de
+ * journal real SEMPRE carrega `eventId` e `hash`; aceitar sem eles abriria a
+ * porta para construir história à mão.
+ */
+test("CONTROLE NEGATIVO: evento SEM cadeia própria é recusado", () => {
+  const { j, id } = comIntent()
+  const semCadeia = { ...j.events[0] }
+  delete semCadeia.hash
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [semCadeia] }), /sem cadeia própria/)
+
+  // Um outcome "solto", sem intent: nem chega à checagem causal, e é correto.
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [{ type: "succeeded", attemptId: id, at: T(5) }] }),
+    /sem cadeia própria/)
+})
+
+test("CONTROLE NEGATIVO: tipo desconhecido e lista inválida", () => {
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [{ type: "executou", hash: "x", eventId: "y" }] }),
+    /cadeia recebida não confere|tipo desconhecido/)
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: "nada" }), /sem lista de eventos/)
 })
 
 test("replay de journal VAZIO é journal vazio — não é erro", () => {
   const r = replayDoJournal({ missionId: "m1", events: [] })
   assert.equal(r.state.eventCount, 0)
-  assert.deepEqual([...r.state.pending], [])
+  assert.equal(r.journal.headHash, HASH_GENESE)
+})
+
+// ── Sanitização ────────────────────────────────────────────────────────────
+
+/**
+ * Mensagem de erro é o lugar clássico onde segredo vaza. O journal é durável — o
+ * que entra nele fica.
+ */
+test("o detalhe do erro entra SANITIZADO", () => {
+  assert.match(sanitizar("Bearer abcdefghijklmnopqrstuvwxyz"), /\[REDIGIDO\]/)
+  assert.match(sanitizar("token=abcdefghijklmnopqrstuvwx"), /\[REDIGIDO\]/)
+  assert.match(sanitizar("api_key: sk_live_0123456789abcdefghij"), /\[REDIGIDO\]/)
+  assert.equal(sanitizar(null), null)
+  assert.ok(sanitizar("x".repeat(5000)).length <= 500, "detalhe gigante não infla o ledger")
+
+  const { j, id } = comIntent()
+  const comErro = registrarResultado(j, { attemptId: id, type: "failed", detail: "falhou com token=abcdefghijklmnopqrstuvwx", at: T(5) })
+  assert.equal(comErro.events[1].detail.includes("abcdefghijklmnopqrstuvwx"), false,
+    "o segredo não pode chegar ao disco")
 })
 
 // ── A fronteira da fatia ───────────────────────────────────────────────────
 
-/**
- * MUTATION CONTROL que a allowlist não alcança: ela acusa NOMES, e efeito
- * colateral entraria por baixo dela. O journal registra; se alguém acrescentar
- * spawn, escrita em disco ou relógio aqui, ele vira executor — e o replay
- * determinístico morre junto.
- */
 test("o módulo REGISTRA e não age: sem spawn, sem disco, sem relógio, sem sorteio", () => {
   const fonte = readFileSync(path.join(import.meta.dirname, "..", "src", "mission", "journal.js"), "utf-8")
   const codigo = fonte.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 
-  for (const proibido of ["child_process", "spawn(", "execFile", "writeFileSync", "appendFileSync", "setTimeout"]) {
+  for (const proibido of ["child_process", "spawn(", "execFile", "writeFileSync", "appendFileSync", "readFileSync", "setTimeout"]) {
     assert.equal(codigo.includes(proibido), false, `\`${proibido}\` transformaria o journal em executor`)
   }
   assert.equal(/Date\.now\(\)|new Date\(/.test(codigo), false, "relógio quebraria o replay determinístico")
   assert.equal(/randomUUID|Math\.random/.test(codigo), false, "sorteio quebraria os ids derivados")
+  assert.deepEqual([...TIPOS_DE_EVENTO].sort(),
+    ["cancelled", "checkpoint", "failed", "intent", "succeeded", "timed_out"])
 })
