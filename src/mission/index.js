@@ -87,3 +87,19 @@ export {
   RESULTADOS_DO_EXECUTOR,
   DESFECHOS_DO_ADAPTER,
 } from "./executor.js"
+
+export {
+  // S54.4e — detector de drift (VERIFICA; não corrige)
+  avaliarDrift,
+  permiteAvancar,
+  compararDimensao,
+  classificarMudancas,
+  normalizarCaminho,
+  normalizarEol,
+  DRIFT_SCHEMA,
+  VEREDITOS,
+  VEREDITO_LIMPO,
+  DIMENSOES,
+  RESIDUOS_IGNORADOS,
+  ESPECIES_DE_MUDANCA,
+} from "./drift.js"
