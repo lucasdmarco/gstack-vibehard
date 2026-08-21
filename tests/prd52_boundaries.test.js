@@ -109,6 +109,30 @@ test("a fatia do Task Graph libera ESTRUTURA — execução e agendamento seguem
   }
 })
 
+/**
+ * A FATIA QUE TOCA EFEITO é a que mais precisa de fronteira desenhada.
+ *
+ * O journal REGISTRA; ele não age. `registrarTentativa` grava a intenção ANTES
+ * de qualquer efeito e `registrarResultado` só aceita desfecho de tentativa que
+ * já existe — é assim que "nenhum efeito antes do registro" vira estrutura em
+ * vez de regra de conduta. Reconstruir estado por replay NÃO é retomar, e é por
+ * isso que `retomarMissao` continua fechada.
+ */
+test("a fatia do journal libera REGISTRO — execução, agendamento e retomada seguem fechados", async () => {
+  const { CAPACIDADES_OPERACIONAIS } = await B()
+  const porFatia = (f) => CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia === f).map((c) => c.nome).sort()
+
+  assert.deepEqual(porFatia("S54.4d"), [
+    "abrirJournal", "estadoDoJournal", "registrarCheckpoint",
+    "registrarResultado", "registrarTentativa", "replayDoJournal",
+  ], "a fatia libera exatamente o mínimo previsto — nem um nome a mais")
+
+  for (const fechada of ["retomarMissao", "resumeMission", "agendarMissao", "runMissionLoop", "drenarMissao"]) {
+    assert.equal(CAPACIDADES_OPERACIONAIS.find((c) => c.nome === fechada).fatia, null,
+      `${fechada} não pode ter entrado junto com o journal`)
+  }
+})
+
 test("nenhum nome aparece duas vezes na tabela de capacidades", async () => {
   const { CAPACIDADES_OPERACIONAIS } = await B()
   const nomes = CAPACIDADES_OPERACIONAIS.map((c) => c.nome)

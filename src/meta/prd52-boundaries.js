@@ -104,6 +104,23 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   { nome: "propagarBloqueio", fatia: "S54.4c" },
   { nome: "serializarGrafo", fatia: "S54.4c" },
 
+  // ── S54.4d — journal e checkpoint (autorizada; em implementação) ──
+  //
+  // A PRIMEIRA FATIA QUE TOCA EFEITO, e por isso a lista é a mais curta até
+  // agora. O journal REGISTRA; ele não age. `registrarTentativa` grava a
+  // intenção ANTES de qualquer efeito, e `registrarResultado` só aceita
+  // desfecho de uma tentativa que já existe — é assim que "nenhum efeito antes
+  // do registro" deixa de ser regra de conduta e vira estrutura.
+  //
+  // Nada aqui spawna, agenda ou retoma. `retomarMissao` continua `null` logo
+  // abaixo: replay do journal RECONSTRÓI estado, e reconstruir não é retomar.
+  { nome: "abrirJournal", fatia: "S54.4d" },
+  { nome: "registrarTentativa", fatia: "S54.4d" },
+  { nome: "registrarResultado", fatia: "S54.4d" },
+  { nome: "registrarCheckpoint", fatia: "S54.4d" },
+  { nome: "replayDoJournal", fatia: "S54.4d" },
+  { nome: "estadoDoJournal", fatia: "S54.4d" },
+
   // ── AINDA NÃO AUTORIZADAS — nem dentro do território ──
   { nome: "agendarMissao", fatia: null },
   { nome: "scheduleMission", fatia: null },
