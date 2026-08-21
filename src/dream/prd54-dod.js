@@ -33,45 +33,74 @@ const t = (file, name) => ({ file: join("tests", file), name })
 /**
  * §2.2 — as CINCO obrigações da missão, cada uma com evidência própria.
  *
- * Enquanto o motor de missões não existir, todas são `unproved`, e isso é o
- * estado correto de um critério de SAÍDA num programa que começou agora. O que
- * mudou em relação ao portão de entrada não é a exigência: é o momento em que
- * ela é cobrada.
+ * RECONCILIADAS COM EXECUÇÃO REAL no fechamento do S54.4e: quatro fecharam com
+ * teste executável apontado nome a nome, e a quinta está `partial` com o buraco
+ * escrito. O que mudou em relação ao portão de entrada não foi a exigência — foi
+ * o momento em que ela é cobrada.
  */
 export const OBRIGACOES_DO_22 = Object.freeze([
   {
     id: "missao_fixa_source_commit",
     exige: "toda missão criada pelo motor fixa `sourceCommit` na criação",
     reprovaQuando: "existe missão sem `sourceCommit`, ou o campo é preenchido depois do início",
-    evidence: [],
+    evidence: [
+      t("mission_identity.test.js", "a missão nasce com os dois valores do §2.2 FIXADOS e status `created`"),
+      t("mission_identity.test.js", "snapshot INDISPONÍVEL reprova a criação — não vira missão sem proveniência"),
+      t("mission_identity.test.js", "transição REJEITA alteração de campo imutável, e nomeia o campo"),
+    ],
+    nota: "S54.4a: `criarMissao` recusa snapshot indisponível, e `transicionar` copia os imutáveis da ORIGEM ignorando o payload",
   },
   {
     id: "missao_fixa_workspace_snapshot",
     exige: "toda missão fixa `workspaceSnapshotHash` e os paths observados",
     reprovaQuando: "existe missão sem `workspaceSnapshotHash`, ou com hash de árvore diferente da observada",
-    evidence: [],
+    evidence: [
+      t("mission_identity.test.js", "campos imutáveis não mudam — nem quando a escrita falha em silêncio"),
+      t("workspace_snapshot.test.js", "o snapshot FIXA o commit e devolve hash reproduzível de árvore parada"),
+      t("workspace_snapshot.test.js", "arquivo JÁ sujo, editado de novo, é detectado (status igual, conteúdo diferente)"),
+    ],
+    nota: "o hash cobre CONTEÚDO, não só o status do git — arquivo já sujo editado de novo mantém a mesma linha de `git status`",
   },
   {
     id: "drift_bloqueia_promocao",
     exige: "mudança do workspace durante a execução BLOQUEIA promoção e produz `workspace_changed` + checkpoint",
     reprovaQuando: "uma missão promove resultado depois de o workspace ter mudado",
-    // A metade que JÁ existe: o guard do `verify` prova a mecânica de detecção
-    // contra árvore real. O que falta é a missão consumi-la para decidir
-    // promoção — a detecção sem consequência não fecha esta obrigação.
-    evidence: [t("verify_workspace_guard.test.js", "árvore mudando DURANTE o run derruba o veredito para `inconclusive`")],
-    parcial: "detecção provada em `verify`; falta a missão usar o sinal para recusar promoção",
+    evidence: [
+      t("mission_promotion.test.js", "workspace alterado DEPOIS da avaliação bloqueia adjudicação e promoção"),
+      t("mission_promotion.test.js", "commit ou snapshot DIVERGENTE bloqueia"),
+      t("mission_drift.test.js", "CONTROLE NEGATIVO: entrada ausente ou malformada BLOQUEIA, nunca libera"),
+      t("verify_workspace_guard.test.js", "árvore mudando DURANTE o run derruba o veredito para `inconclusive`"),
+    ],
+    nota: "S54.4e: o drift é reverificado NA promoção, e não só no começo do run — é a resposta ao TOCTOU que o detector declara",
   },
   {
     id: "replay_valida_os_dois_valores",
     exige: "o replay de uma missão VALIDA `sourceCommit` e `workspaceSnapshotHash` antes de reexecutar",
     reprovaQuando: "replay aceita rodar sobre árvore diferente da que a missão fixou",
-    evidence: [],
+    evidence: [
+      t("mission_journal.test.js", "REPLAY reconstrói estado e hash IDÊNTICOS"),
+      t("mission_executor.test.js", "REPLAY não chama adapter nenhum — reconstruir não é agir"),
+    ],
+    // MEDIDO, NÃO ARREDONDADO. Metade da obrigação está fechada: o replay
+    // reconstrói de forma determinística e NUNCA executa — nenhum adapter é
+    // tocado, e há teste cobrando isso. A outra metade NÃO está: `executarTentativa`
+    // valida missão, nó e lease, mas não recebe drift. Uma REEXECUÇÃO depois de
+    // um replay passaria sem revalidar `sourceCommit` e `workspaceSnapshotHash`.
+    // Fechar exige o executor receber o veredito de drift — mudança de contrato
+    // público, e por isso decisão registrada, não ajuste embutido aqui.
+    parcial: "replay não executa (provado) e o drift bloqueia promoção (provado); falta o EXECUTOR receber o veredito de drift antes de reexecutar",
   },
   {
     id: "ausencia_reprova",
     exige: "missão sem `sourceCommit` ou sem `workspaceSnapshotHash` REPROVA o DoD — ausência nunca é neutra",
     reprovaQuando: "o motor aceita missão com qualquer um dos dois campos ausente",
-    evidence: [],
+    evidence: [
+      t("mission_identity.test.js", "CONTROLE NEGATIVO: cada campo obrigatório AUSENTE é reprovado por nome"),
+      t("mission_drift.test.js", "`missing`, `unverifiable` e `corrupt` são distintos entre si e de `unchanged`"),
+      t("mission_journal.test.js", "CONTROLE NEGATIVO: intent sem missão, nó, lease, escopo, entrada ou hora é recusado"),
+      t("mission_promotion.test.js", "CONTROLE NEGATIVO: cada âncora ausente é NOMEADA na recusa"),
+    ],
+    nota: "a regra atravessa as quatro camadas: identidade, drift, journal e promoção — e em nenhuma a ausência vira neutro",
   },
 ])
 

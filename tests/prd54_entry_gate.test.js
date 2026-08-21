@@ -178,23 +178,45 @@ test("o portão é READ-ONLY: não cria nada no repositório que audita", async 
  * MUDAR DE LUGAR NÃO É AFROUXAR. O §2.2 eram duas frases no critério de entrada;
  * viraram cinco obrigações no DoD, cada uma com o que a reprova.
  */
-test("o §2.2 virou CINCO obrigações no DoD, e nenhuma está fechada hoje", async () => {
-  const { dodDoPrd54, OBRIGACOES_DO_22 } = await DOD()
+test("o §2.2 são CINCO obrigações, cada uma dizendo o que a REPROVA", async () => {
+  const { OBRIGACOES_DO_22 } = await DOD()
   assert.equal(OBRIGACOES_DO_22.length, 5)
   for (const o of OBRIGACOES_DO_22) {
     assert.ok(o.exige && o.exige.length > 15, `${o.id} sem obrigação legível`)
     assert.ok(o.reprovaQuando && o.reprovaQuando.length > 15, `${o.id} não diz o que a REPROVA`)
   }
-  const d = dodDoPrd54({ repoRoot })
-  assert.equal(d.completion.localComplete, false, "o motor de missões ainda não existe")
-  assert.equal(d.completion.state, "in_progress")
 })
 
-test("`drift_bloqueia_promocao` é `partial` — detecção provada, consequência não", async () => {
+/**
+ * RECONCILIAÇÃO COM EXECUÇÃO REAL, no fechamento do S54.4e. Quatro obrigações
+ * fecharam com teste executável apontado nome a nome. A quinta é `partial`, e o
+ * buraco está escrito em vez de arredondado: `executarTentativa` valida missão,
+ * nó e lease, mas NÃO recebe drift — uma reexecução depois de um replay passaria
+ * sem revalidar `sourceCommit` e `workspaceSnapshotHash`. Fechar exige o executor
+ * receber o veredito de drift, o que muda contrato público.
+ */
+test("§2.2 reconciliado: quatro `proved` e uma `partial` com o buraco NOMEADO", async () => {
   const { dodDoPrd54 } = await DOD()
-  const o = dodDoPrd54({ repoRoot }).obrigacoes22.find((x) => x.id === "drift_bloqueia_promocao")
-  assert.equal(o.state, "partial", "meia obrigação cumprida é obrigação aberta")
-  assert.match(o.missing[0], /recusar promoção/)
+  const d = dodDoPrd54({ repoRoot })
+  const porId = Object.fromEntries(d.obrigacoes22.map((o) => [o.id, o]))
+
+  for (const fechada of ["missao_fixa_source_commit", "missao_fixa_workspace_snapshot",
+    "drift_bloqueia_promocao", "ausencia_reprova"]) {
+    assert.equal(porId[fechada].state, "proved", `${fechada} não fechou`)
+  }
+  assert.equal(porId.replay_valida_os_dois_valores.state, "partial",
+    "meia obrigação cumprida é obrigação aberta")
+  assert.match(porId.replay_valida_os_dois_valores.missing[0], /EXECUTOR receber o veredito de drift/)
+})
+
+test("o DoD NÃO fecha local enquanto houver obrigação aberta ou P0 em aberto", async () => {
+  const { dodDoPrd54 } = await DOD()
+  const d = dodDoPrd54({ repoRoot })
+  assert.equal(d.completion.localComplete, false)
+  assert.equal(d.completion.state, "in_progress")
+  assert.deepEqual([...d.completion.localOpen].sort(),
+    ["p0_runtime_lifecycle", "replay_valida_os_dois_valores"],
+    "as duas abertas precisam ser NOMEADAS — um `false` sozinho manda procurar")
 })
 
 test("a certificação continua exigindo TUDO — e é separada do trabalho local", async () => {
