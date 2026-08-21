@@ -83,6 +83,7 @@ export {
 export {
   // S54.4d — executor de UMA tentativa (adapter INJETADO; at-most-once)
   executarTentativa,
+  anchorsDaMissao,
   MISSION_EXECUTOR_SCHEMA,
   RESULTADOS_DO_EXECUTOR,
   DESFECHOS_DO_ADAPTER,
@@ -102,6 +103,11 @@ export {
   DIMENSOES,
   RESIDUOS_IGNORADOS,
   ESPECIES_DE_MUDANCA,
+  // S54.4f — o porto de verificação exigido por `executarTentativa`
+  verificarDrift,
+  problemasDoVeredito,
+  vereditoDeDriftValido,
+  ANCHORS_DA_MISSAO,
 } from "./drift.js"
 
 export {

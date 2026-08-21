@@ -139,6 +139,17 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   { nome: "revogarPromocao", fatia: "S54.4e" },
   { nome: "estadoDaPromocao", fatia: "S54.4e" },
 
+  // ── S54.4f — o PORTO de verificacao de drift ──
+  //
+  // `verificarDrift` e a implementacao CANONICA que a fachada entrega, e o
+  // executor passa a EXIGI-la como funcao injetada. O nome entra na tabela para
+  // que so o territorio possa implementa-lo: um `verificarDrift` escrito fora
+  // daqui seria uma segunda regua de drift, e duas reguas e como uma delas
+  // afrouxa sem ninguem ver. Quem esta fora RECEBE a funcao pela fachada e a
+  // passa como parametro -- parametro nao e export, e a fronteira nao o toca.
+  { nome: "verificarDrift", fatia: "S54.4f" },
+  { nome: "problemasDoVeredito", fatia: "S54.4f" },
+
   // ── AINDA NÃO AUTORIZADAS — nem dentro do território ──
   { nome: "agendarMissao", fatia: null },
   { nome: "scheduleMission", fatia: null },

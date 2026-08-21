@@ -238,3 +238,78 @@ test("MUTAÇÃO: a allowlist é estática — nada no observado a altera", () =>
   })
   assert.equal(r.blocks, true, "o observado não tem voz sobre o que é ignorado")
 })
+
+// ── O contrato do verificador (S54.4f) ─────────────────────────────────────
+
+/**
+ * O EXECUTOR PASSOU A EXIGIR UMA FUNÇÃO, não um veredito pronto — e a diferença
+ * é o MOMENTO. Um veredito já calculado deixaria a hora da verificação nas mãos
+ * de quem chama, e uma observação feita minutos antes descreve uma árvore que
+ * pode já ter mudado.
+ *
+ * O QUE ESTA VALIDAÇÃO NÃO ALCANÇA, e está escrito no módulo: um chamador
+ * determinado ainda pode FABRICAR um veredito que ecoe os anchors certos.
+ * Nenhuma validação de forma impede isso. O que a exigência de função compra é
+ * estreitamento de janela, não prova de honestidade.
+ */
+
+const ANCHORS = Object.freeze({
+  missionId: "m1", sourceCommit: FIXADO.sourceCommit,
+  workspaceSnapshotHash: FIXADO.workspaceSnapshotHash, graphHash: "g1",
+})
+
+const vereditoBom = (extra = {}) => ({ ...ANCHORS, state: "unchanged", stale: false, observationHash: "obs1", ...extra })
+
+test("o veredito precisa ECOAR os anchors, ter `observationHash` e estar `unchanged`", async () => {
+  const { problemasDoVeredito, vereditoDeDriftValido, ANCHORS_DA_MISSAO } = await import("../src/mission/drift.js")
+  assert.deepEqual([...ANCHORS_DA_MISSAO], ["missionId", "sourceCommit", "workspaceSnapshotHash", "graphHash"])
+  assert.deepEqual(problemasDoVeredito(vereditoBom(), ANCHORS), [])
+  assert.equal(vereditoDeDriftValido(vereditoBom(), ANCHORS), true)
+})
+
+/** O eco é o que amarra a resposta à pergunta: sem ele, um `unchanged` de outra missão passaria. */
+test("CONTROLE NEGATIVO: veredito de OUTRA missão ou de outro snapshot é recusado", async () => {
+  const { problemasDoVeredito } = await import("../src/mission/drift.js")
+  for (const anchor of ["missionId", "sourceCommit", "workspaceSnapshotHash", "graphHash"]) {
+    const p = problemasDoVeredito(vereditoBom({ [anchor]: "outro" }), ANCHORS)
+    assert.ok(p.some((x) => x.includes(anchor)), `\`${anchor}\` divergente passou: ${JSON.stringify(p)}`)
+  }
+})
+
+test("CONTROLE NEGATIVO: ausente, stale, sem observationHash ou fora de `unchanged` bloqueia", async () => {
+  const { problemasDoVeredito } = await import("../src/mission/drift.js")
+  assert.match(problemasDoVeredito(null, ANCHORS)[0], /sem verificação não se executa/)
+  assert.match(problemasDoVeredito(vereditoBom({ stale: true }), ANCHORS)[0], /`stale`/)
+  assert.match(problemasDoVeredito(vereditoBom({ observationHash: null }), ANCHORS)[0], /observationHash/)
+  for (const estado of ["changed", "missing", "unverifiable", "corrupt"]) {
+    const p = problemasDoVeredito(vereditoBom({ state: estado }), ANCHORS)
+    assert.ok(p.some((x) => x.includes(estado)), `\`${estado}\` passou`)
+  }
+  assert.match(problemasDoVeredito(vereditoBom(), null)[0], /anchors da missão ausentes/)
+})
+
+test("o verificador CANÔNICO devolve veredito no formato do contrato", async () => {
+  const { verificarDrift, problemasDoVeredito } = await import("../src/mission/drift.js")
+  const observar = (a) => ({ ...a, config: undefined, schemas: undefined, journalHeadHash: undefined, changes: [], observationHash: "obs1" })
+
+  // Sem `config`/`schemas`/`journalHeadHash` fixados nem observados, as três
+  // ficam `unverifiable` — e o contrato recusa, que é o fail-closed correto.
+  const parcial = verificarDrift(ANCHORS, { observar })
+  assert.equal(parcial.state, "unverifiable")
+  assert.ok(problemasDoVeredito(parcial, ANCHORS).length > 0)
+
+  // Com todas as dimensões observadas iguais às fixadas, o veredito fecha.
+  const completos = { ...ANCHORS, config: "c1", schemas: "s1", journalHeadHash: "h1" }
+  const bom = verificarDrift(completos, {
+    observar: (a) => ({ ...a, changes: [], observationHash: "obs2" }),
+  })
+  assert.equal(bom.state, "unchanged")
+  assert.equal(bom.observationHash, "obs2")
+  assert.deepEqual(problemasDoVeredito(bom, completos), [])
+})
+
+test("o verificador canônico NÃO toca o mundo — quem observa é injetado", async () => {
+  const { verificarDrift } = await import("../src/mission/drift.js")
+  assert.throws(() => verificarDrift(ANCHORS, {}), /`observar` injetado/)
+  assert.throws(() => verificarDrift(null, { observar: () => ({}) }), /sem anchors/)
+})

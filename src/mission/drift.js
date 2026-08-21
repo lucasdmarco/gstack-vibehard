@@ -242,3 +242,85 @@ function razaoDoBloqueio(sujas, mudancas) {
  * drift que impediria executar.
  */
 export const permiteAvancar = (drift) => Boolean(drift) && drift.blocks === false
+
+// ── O contrato do verificador de drift (S54.4f) ────────────────────────────
+
+/**
+ * OS ANCHORS IMUTÁVEIS DA MISSÃO. São eles que o verificador recebe e que o
+ * veredito precisa DEVOLVER — a repetição é o que amarra a resposta à pergunta.
+ *
+ * Sem o eco, um veredito `unchanged` de outra missão passaria por bom: ele
+ * diria a verdade sobre uma árvore que não é a desta missão.
+ */
+export const ANCHORS_DA_MISSAO = Object.freeze([
+  "missionId", "sourceCommit", "workspaceSnapshotHash", "graphHash",
+])
+
+/**
+ * Os problemas de um veredito recebido de um verificador injetado.
+ *
+ * ═══ O QUE ESTA VALIDAÇÃO ALCANÇA, E O QUE NÃO ═══
+ *
+ * Ela impede que um veredito de OUTRA missão, de outro snapshot, sem
+ * `observationHash` ou com estado diferente de `unchanged` seja aceito. O que
+ * ela NÃO faz é impedir um chamador determinado de FABRICAR um veredito que
+ * ecoe os anchors certos — nenhuma validação de forma consegue isso.
+ *
+ * O que a exigência de FUNÇÃO (em vez de veredito pronto) compra é o MOMENTO: o
+ * verificador é chamado imediatamente antes do intent, e não num ponto anterior
+ * escolhido por quem chama. É estreitamento de janela, não prova de honestidade
+ * — e a diferença está escrita aqui para ninguém confundir as duas.
+ */
+export function problemasDoVeredito(veredito, anchors) {
+  if (naoEhObjeto(anchors)) return ["anchors da missão ausentes"]
+  if (naoEhObjeto(veredito)) return ["veredito de drift ausente — sem verificação não se executa"]
+  return REGRAS_DO_VEREDITO.filter((r) => r.quando(veredito, anchors)).map((r) => r.problema(veredito, anchors))
+}
+
+const REGRAS_DO_VEREDITO = Object.freeze([
+  {
+    quando: (v) => v.stale === true,
+    problema: () => "veredito marcado como `stale` — observação velha não descreve a árvore de agora",
+  },
+  {
+    // Cobre `changed`, `missing`, `unverifiable` e `corrupt` de uma vez: só
+    // `unchanged` autoriza, e o motivo vai junto.
+    quando: (v) => v.state !== VEREDITO_LIMPO,
+    problema: (v) => `veredito \`${v.state}\`: só \`${VEREDITO_LIMPO}\` autoriza executar${v.reason ? ` (${v.reason})` : ""}`,
+  },
+  {
+    quando: (v) => !v.observationHash,
+    problema: () => "veredito sem `observationHash` — um `unchanged` que não diz o que observou não é verificável",
+  },
+  ...ANCHORS_DA_MISSAO.map((a) => ({
+    quando: (v, anchors) => v[a] !== anchors[a],
+    problema: (v, anchors) => `anchor \`${a}\` divergente: veredito diz ${JSON.stringify(v[a])}, a missão fixou ${JSON.stringify(anchors[a])}`,
+  })),
+])
+
+export const vereditoDeDriftValido = (v, anchors) => problemasDoVeredito(v, anchors).length === 0
+
+/**
+ * O verificador CANÔNICO — a implementação que a fachada entrega.
+ *
+ * Recebe os anchors e um `observar` injetado, e devolve um veredito no formato
+ * do contrato. `observar` é quem toca o mundo (git, disco); esta função só
+ * compara e formata — segue valendo que verificar não escreve, não executa e
+ * não corrige.
+ */
+export function verificarDrift(anchors, { observar, contrato = {} } = {}) {
+  if (naoEhObjeto(anchors)) throw new Error("verificação sem anchors da missão")
+  if (typeof observar !== "function") throw new Error("verificação sem `observar` injetado — este módulo não toca o mundo")
+
+  const observado = observar(anchors)
+  const d = avaliarDrift({ fixado: anchors, observado, contrato })
+  return Object.freeze({
+    ...Object.fromEntries(ANCHORS_DA_MISSAO.map((a) => [a, anchors[a]])),
+    state: d.verdict,
+    reason: d.reason,
+    stale: false,
+    observationHash: (observado && observado.observationHash) || null,
+    dimensions: d.dimensions,
+    changes: d.changes,
+  })
+}

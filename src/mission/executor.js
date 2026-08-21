@@ -73,9 +73,9 @@ export const DESFECHOS_DO_ADAPTER = Object.freeze(["succeeded", "failed", "timed
  * também não acontece — é `inconclusive`, e repetir seria fabricar exactly-once.
  */
 export async function executarTentativa({
-  journal, missao, no, lease, intent, adapter, agora, contexto = null,
+  journal, missao, no, lease, intent, adapter, verificarDrift, agora, contexto = null,
 } = {}) {
-  const entrada = { journal, missao, no, lease, intent, adapter, agora, contexto }
+  const entrada = { journal, missao, no, lease, intent, adapter, verificarDrift, agora, contexto }
   const recusa = recusaDeEntrada(entrada)
   if (recusa) return resultado({ journal, status: "rejected", reason: recusa })
 
@@ -113,6 +113,14 @@ const RECUSAS_DE_ENTRADA = Object.freeze([
   { quando: (e) => naoEhObjeto(e.intent), motivo: () => "intent ausente" },
   { quando: (e) => ehObjeto(e.intent) && !e.intent.idempotencyKey, motivo: () => "intent sem `idempotencyKey`" },
   { quando: (e) => typeof e.adapter !== "function", motivo: () => "adapter não é função — o executor não escolhe o que roda" },
+  {
+    // FUNÇÃO, nunca veredito pronto. Aceitar um veredito já calculado deixaria o
+    // MOMENTO da verificação nas mãos de quem chama — e uma observação feita
+    // minutos antes descreve uma árvore que pode já ter mudado. Exigir a função
+    // é o que permite chamá-la imediatamente antes do intent.
+    quando: (e) => typeof e.verificarDrift !== "function",
+    motivo: () => "`verificarDrift` não é função — veredito pronto deixaria o momento da verificação com o chamador",
+  },
   { quando: (e) => !e.agora, motivo: () => "sem relógio: `agora` é injetado, nunca lido do processo" },
 ])
 
@@ -120,6 +128,19 @@ function recusaDeEntrada(entrada) {
   const achado = RECUSAS_DE_ENTRADA.find((r) => r.quando(entrada))
   return achado ? achado.motivo(entrada) : null
 }
+
+/**
+ * Os anchors IMUTÁVEIS que o verificador de drift recebe.
+ *
+ * Vêm da MISSÃO e do grafo, nunca do intent: o intent é o pedido, e um pedido
+ * que declarasse os próprios anchors poderia declarar os que lhe convêm.
+ */
+export const anchorsDaMissao = (missao, grafo) => Object.freeze({
+  missionId: missao.missionId,
+  sourceCommit: missao.sourceCommit,
+  workspaceSnapshotHash: missao.workspaceSnapshotHash,
+  graphHash: grafo ? grafo.graphHash : undefined,
+})
 
 /** As dimensões de escopo que a lease do §25.1 cobre. */
 const DIMENSOES_DE_ESCOPO = Object.freeze(["paths", "tools", "commands", "externalEffects"])

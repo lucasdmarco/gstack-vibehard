@@ -26,7 +26,7 @@ import { emitirLease, revogarLease, consumirBudget } from "../src/mission/lease.
 const T = (s) => `2026-08-21T10:00:${String(s).padStart(2, "0")}.000Z`
 const EXPIRA = "2026-08-21T11:00:00.000Z"
 
-const missao = { missionId: "m1" }
+const missao = { missionId: "m1", sourceCommit: "a".repeat(40), workspaceSnapshotHash: "b".repeat(64) }
 const no = { id: "n1", key: "build", state: "ready" }
 
 const lease = (extra = {}) => emitirLease({
@@ -54,8 +54,22 @@ function adapterContado(resposta = { type: "succeeded", usage: { tokens: 20 } })
   return { fn, chamadas }
 }
 
+/**
+ * O VERIFICADOR DE DRIFT É UMA FUNÇÃO INJETADA (S54.4f). O executor passou a
+ * exigi-la — um veredito pronto deixaria o MOMENTO da verificação nas mãos de
+ * quem chama, e uma observação feita minutos antes descreve uma árvore que pode
+ * já ter mudado.
+ */
+const ANCHORS = Object.freeze({
+  missionId: "m1", sourceCommit: "a".repeat(40),
+  workspaceSnapshotHash: "b".repeat(64), graphHash: "g1",
+})
+
+const driftLimpo = (extra = {}) => () => ({ ...ANCHORS, state: "unchanged", stale: false, observationHash: "obs1", ...extra })
+
 const rodar = (extra = {}) => executarTentativa({
-  journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(), intent: intent(), agora: T(1), ...extra,
+  journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(), intent: intent(),
+  verificarDrift: driftLimpo(), agora: T(1), ...extra,
 })
 
 // ── O caminho feliz, e a ORDEM que é o contrato ────────────────────────────
@@ -109,12 +123,14 @@ test("CRASH ANTES DO INTENT: recusa não toca o adapter nem escreve no ledger", 
     ["adapter", { adapter: "nao-e-funcao" }],
     ["relógio", { agora: null }],
     ["lease ausente", { lease: null }],
+    ["verificador de drift ausente", { verificarDrift: undefined }],
+    ["verificador que não é função", { verificarDrift: { state: "unchanged" } }],
   ]
   for (const [nome, sobrescreve] of casos) {
     const a = adapterContado()
     const r = await executarTentativa({
       journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
-      intent: intent(), adapter: a.fn, agora: T(1), ...sobrescreve,
+      intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), agora: T(1), ...sobrescreve,
     })
     assert.equal(r.status, "rejected", `${nome}: devia recusar`)
     assert.equal(a.chamadas.length, 0, `${nome}: o adapter foi tocado`)
@@ -192,7 +208,8 @@ test("repetir depois de SUCESSO devolve o desfecho registrado, sem novo efeito",
   const a = adapterContado()
   const primeira = await rodar({ adapter: a.fn })
   const segunda = await executarTentativa({
-    journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn, agora: T(2),
+    journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
+    verificarDrift: driftLimpo(), agora: T(2),
   })
 
   assert.equal(segunda.status, "replayed")
@@ -205,7 +222,8 @@ test("repetir depois de FALHA TERMINAL também não repete o efeito", async () =
   const a = adapterContado({ type: "failed", detail: "teste reprovou" })
   const primeira = await rodar({ adapter: a.fn })
   const segunda = await executarTentativa({
-    journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn, agora: T(2),
+    journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
+    verificarDrift: driftLimpo(), agora: T(2),
   })
 
   assert.equal(segunda.status, "replayed")
@@ -234,7 +252,8 @@ test("CRASH DEPOIS DO EFEITO, ANTES DO OUTCOME: `inconclusive`, e retry NÃO rep
 
   const a = adapterContado()
   const retry = await executarTentativa({
-    journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn, agora: T(3),
+    journal: primeira.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
+    verificarDrift: driftLimpo(), agora: T(3),
   })
   assert.equal(retry.status, "inconclusive")
   assert.equal(a.chamadas.length, 0, "repetir um efeito que talvez tenha acontecido é fingir exactly-once")
@@ -268,14 +287,15 @@ test("dois attempts com a mesma chave: só UM efeito acontece", async () => {
   const a = adapterContado()
   const j = abrirJournal({ missionId: "m1" })
   const [r1, r2] = await Promise.all([
-    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, agora: T(1) }),
-    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, agora: T(1) }),
+    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), agora: T(1) }),
+    executarTentativa({ journal: j, missao, no, lease: lease(), intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), agora: T(1) }),
   ])
   // Partindo do MESMO journal, os dois registram — e é por isso que o motor
   // precisa serializar a escrita. O que este teste fixa é a outra metade: dado
   // um journal que já viu a chave, ninguém executa de novo.
   const terceira = await executarTentativa({
-    journal: r1.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn, agora: T(2),
+    journal: r1.journal, missao, no, lease: lease(), intent: intent(), adapter: a.fn,
+    verificarDrift: driftLimpo(), agora: T(2),
   })
   assert.equal(terceira.status, "replayed")
   assert.equal(r1.attemptId, r2.attemptId, "a chave estável dá o MESMO attemptId aos dois")
@@ -300,7 +320,8 @@ test("consumo é registrado mesmo ACIMA do teto, e a próxima chamada é que fal
   const b = adapterContado()
   const proxima = await executarTentativa({
     journal: r.journal, missao, no, lease: r.lease,
-    intent: intent({ idempotencyKey: "k2", cost: { tokens: 1 } }), adapter: b.fn, agora: T(3),
+    intent: intent({ idempotencyKey: "k2", cost: { tokens: 1 } }), adapter: b.fn,
+    verificarDrift: driftLimpo(), agora: T(3),
   })
   assert.equal(proxima.status, "rejected")
   assert.match(proxima.reason, /budget_estourado/)

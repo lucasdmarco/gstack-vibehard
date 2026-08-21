@@ -207,6 +207,30 @@ test("MUTAÇÃO: promoção automática e aplicação ao workspace reprovam em q
   })
 })
 
+/**
+ * O PORTO DE VERIFICAÇÃO (S54.4f). `verificarDrift` entra na tabela para que só
+ * o território possa IMPLEMENTÁ-LO: um `verificarDrift` escrito fora daqui seria
+ * uma segunda régua de drift, e duas réguas é como uma delas afrouxa sem ninguém
+ * ver. Quem está fora RECEBE a função pela fachada e a passa como parâmetro —
+ * parâmetro não é export, e a fronteira não o toca.
+ */
+test("a fatia do porto de drift libera só o verificador e seu contrato", async () => {
+  const { CAPACIDADES_OPERACIONAIS } = await B()
+  const porFatia = (f) => CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia === f).map((c) => c.nome).sort()
+  assert.deepEqual(porFatia("S54.4f"), ["problemasDoVeredito", "verificarDrift"])
+})
+
+test("MUTAÇÃO: uma segunda régua de drift FORA do território reprova", async () => {
+  const { violacoesDaFronteira } = await B()
+  await comRepo({
+    "src/dream/minha-regua.js": "export function verificarDrift(a) { return a }\n",
+  }, (dir) => {
+    const v = violacoesDaFronteira(dir)
+    assert.ok(v.some((x) => x.rule === "implementacao_fora_do_territorio" && /verificarDrift/.test(x.detail)),
+      `esperava violação de território, veio ${JSON.stringify(v)}`)
+  })
+})
+
 test("nenhum nome aparece duas vezes na tabela de capacidades", async () => {
   const { CAPACIDADES_OPERACIONAIS } = await B()
   const nomes = CAPACIDADES_OPERACIONAIS.map((c) => c.nome)
