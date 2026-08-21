@@ -123,13 +123,36 @@ test("a fatia do journal libera REGISTRO — execução, agendamento e retomada 
   const porFatia = (f) => CAPACIDADES_OPERACIONAIS.filter((c) => c.fatia === f).map((c) => c.nome).sort()
 
   assert.deepEqual(porFatia("S54.4d"), [
-    "abrirJournal", "estadoDoJournal", "registrarCheckpoint",
-    "registrarResultado", "registrarTentativa", "replayDoJournal",
+    "abrirJournal", "estadoDoJournal", "executarTentativa", "projetarCheckpoint",
+    "registrarCheckpoint", "registrarResultado", "registrarTentativa",
+    "replayDoJournal", "verificarIntegridade",
   ], "a fatia libera exatamente o mínimo previsto — nem um nome a mais")
 
   for (const fechada of ["retomarMissao", "resumeMission", "agendarMissao", "runMissionLoop", "drenarMissao"]) {
     assert.equal(CAPACIDADES_OPERACIONAIS.find((c) => c.nome === fechada).fatia, null,
       `${fechada} não pode ter entrado junto com o journal`)
+  }
+})
+
+/**
+ * O EXECUTOR DE UMA TENTATIVA É A PORTA MAIS PRÓXIMA DA CONCORRÊNCIA.
+ *
+ * Bastaria um `map` sobre tentativas para `executarTentativa` virar paralelismo
+ * — sem ninguém ter desenhado ordenação, lease compartilhada ou contenção. Por
+ * isso os nomes plurais e de lote entram na tabela como PROIBIDOS: não basta não
+ * escrevê-los, é preciso que escrevê-los reprove.
+ */
+test("concorrência e reconciliação ficam FECHADAS mesmo com o executor liberado", async () => {
+  const { CAPACIDADES_OPERACIONAIS } = await B()
+  const porNome = new Map(CAPACIDADES_OPERACIONAIS.map((c) => [c.nome, c.fatia]))
+
+  assert.equal(porNome.get("executarTentativa"), "S54.4d", "o singular é o que foi liberado")
+  for (const plural of ["executarTentativas", "executarEmParalelo", "executarLote", "runConcurrent"]) {
+    assert.equal(porNome.get(plural), null, `${plural} é concorrência e não pode entrar por carona do singular`)
+  }
+  for (const futuro of ["reconciliarEfeito", "reconcileEffect"]) {
+    assert.equal(porNome.get(futuro), null,
+      `${futuro} exige falar com o destino do efeito — desenho próprio, decisão própria`)
   }
 })
 

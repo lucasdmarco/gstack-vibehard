@@ -120,6 +120,11 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   { nome: "registrarCheckpoint", fatia: "S54.4d" },
   { nome: "replayDoJournal", fatia: "S54.4d" },
   { nome: "estadoDoJournal", fatia: "S54.4d" },
+  { nome: "verificarIntegridade", fatia: "S54.4d" },
+  { nome: "projetarCheckpoint", fatia: "S54.4d" },
+  // O executor de UMA tentativa. Singular no nome e no contrato: ele roda um
+  // efeito injetado, uma vez, e devolve. Nao itera, nao agenda e nao retoma.
+  { nome: "executarTentativa", fatia: "S54.4d" },
 
   // ── AINDA NÃO AUTORIZADAS — nem dentro do território ──
   { nome: "agendarMissao", fatia: null },
@@ -132,6 +137,17 @@ export const CAPACIDADES_OPERACIONAIS = Object.freeze([
   { nome: "resumeMission", fatia: null },
   { nome: "drenarMissao", fatia: null },
   { nome: "drainMission", fatia: null },
+  // CONCORRENCIA. Nomeada aqui porque o executor de UMA tentativa e a porta mais
+  // proxima dela: bastaria um `map` sobre tentativas para virar paralelismo sem
+  // ninguem ter desenhado ordenacao, lease compartilhada ou contencao.
+  { nome: "executarEmParalelo", fatia: null },
+  { nome: "executarLote", fatia: null },
+  { nome: "runConcurrent", fatia: null },
+  { nome: "executarTentativas", fatia: null },
+  // RECONCILIACAO do `inconclusive`. Exige falar com o destino do efeito, e o
+  // desenho disso e decisao propria -- ver o contrato do impossivel no executor.
+  { nome: "reconciliarEfeito", fatia: null },
+  { nome: "reconcileEffect", fatia: null },
 ])
 
 /** Compat: quem só quer os nomes proibidos FORA do território. */
