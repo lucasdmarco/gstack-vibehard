@@ -6,6 +6,7 @@ import {
   abrirJournal, registrarTentativa, registrarResultado, registrarCheckpoint,
   projetarCheckpoint, estadoDoJournal, replayDoJournal, verificarIntegridade,
   journalIntegro, desfechoDe, impressaoDoJournal, canonico, idDoEvento, attemptIdDe, sanitizar,
+  sanitizarProfundo, raizesPessoais, RAIZ_REDIGIDA,
   TIPOS_DE_EVENTO, TIPOS_TERMINAIS, HASH_GENESE, MISSION_JOURNAL_SCHEMA, VERSOES_DE_EVENTO,
 } from "../src/mission/journal.js"
 import { problemasDoCheckpoint } from "../src/meta/mission-schemas.js"
@@ -527,4 +528,241 @@ test("REPLAY não executa nada — nem com anchors, nem com missão", () => {
   // ledger reconstruído teria mais eventos do que o original.
   assert.equal(r.journal.events.length, j.events.length)
   assert.deepEqual(r.journal.events.map((e) => e.type), j.events.map((e) => e.type))
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// A REDAÇÃO DE CAMINHO PESSOAL — S54.4h
+//
+// O comentário de `sanitizar` já citava "caminho absoluto com nome de usuário"
+// antes de a redação existir. Ela redigia segredo e deixava o caminho pessoal
+// passar inteiro, e o journal é durável: o que entra nele viaja para qualquer
+// artefato de release construído a partir dele.
+//
+// NADA AQUI CONGELA O VALOR VAZADO. Os testes montam o caminho pessoal a partir
+// de peças (`RAIZ + "/proj/..."`) e afirmam sobre a AUSÊNCIA dele na saída —
+// escrever o vazamento literal num fixture seria persistir, no repositório, a
+// própria coisa que a função existe para não persistir.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const B = String.fromCharCode(92)
+const NOME = "pessoa-de-teste"
+const HOME_POSIX = `/home/${NOME}`
+const HOME_WIN = `C:${B}Users${B}${NOME}`
+const AMBIENTE = { HOME: HOME_POSIX, USERPROFILE: HOME_WIN }
+
+const semNome = (t) => {
+  assert.equal(typeof t, "string")
+  assert.doesNotMatch(t, new RegExp(NOME, "i"), "nome pessoal não pode sobreviver ao ledger")
+}
+
+test("as raízes pessoais saem do AMBIENTE, normalizadas, sem duplicata", () => {
+  assert.deepEqual(raizesPessoais(AMBIENTE), [HOME_POSIX, "C:/Users/" + NOME])
+  assert.deepEqual(raizesPessoais({ HOME: HOME_POSIX, USERPROFILE: HOME_POSIX }), [HOME_POSIX])
+})
+
+test("`HOMEDRIVE` + `HOMEPATH` conta como raiz — no Windows é comum ser o único par presente", () => {
+  const r = raizesPessoais({ HOMEDRIVE: "D:", HOMEPATH: `${B}Users${B}${NOME}` })
+  assert.deepEqual(r, ["D:/Users/" + NOME])
+})
+
+test("raiz curta demais é IGNORADA — `HOME=/` não pode virar `<HOME>` em toda barra", () => {
+  assert.deepEqual(raizesPessoais({ HOME: "/" }), [])
+  assert.equal(sanitizar("a/b/c", { env: { HOME: "/" } }), "a/b/c")
+})
+
+// ── O caminho pessoal some; o relativo sobrevive ───────────────────────────
+
+test("caminho pessoal do WINDOWS é redigido, e o relativo SOBREVIVE", () => {
+  const t = sanitizar(`falhou em ${HOME_WIN}${B}proj${B}src${B}a.js`, { env: AMBIENTE })
+  semNome(t)
+  assert.equal(t, `falhou em ${RAIZ_REDIGIDA}/proj/src/a.js`)
+})
+
+test("caminho pessoal do POSIX é redigido, e o relativo SOBREVIVE", () => {
+  const t = sanitizar(`ENOENT ${HOME_POSIX}/proj/x.json`, { env: AMBIENTE })
+  semNome(t)
+  assert.equal(t, `ENOENT ${RAIZ_REDIGIDA}/proj/x.json`)
+})
+
+test("o RESTO do caminho é preservado de propósito — auditoria precisa saber QUAL arquivo", () => {
+  // Redigir o caminho inteiro tornaria o ledger inútil para depurar, e ledger
+  // inútil é abandonado — a forma mais completa de perder a auditoria.
+  const t = sanitizar(`${HOME_POSIX}/proj/src/mission/executor.js:42`, { env: AMBIENTE })
+  assert.match(t, /src\/mission\/executor\.js:42$/)
+})
+
+test("CAIXA DIFERENTE no Windows também é redigida", () => {
+  // `c:\users\PESSOA` e `C:\Users\pessoa` são o mesmo diretório para o sistema, e
+  // uma comparação sensível a caixa deixaria metade dos caminhos passar.
+  const t = sanitizar(`caixa: c:${B}users${B}${NOME.toUpperCase()}${B}proj${B}c.js`, { env: AMBIENTE })
+  semNome(t)
+  assert.equal(t, `caixa: ${RAIZ_REDIGIDA}/proj/c.js`)
+})
+
+test("raiz ESTRUTURAL de OUTRA máquina é redigida mesmo sem estar no ambiente", () => {
+  // Relatório do CI carrega `/home/runner`; o de outro operador carrega o nome
+  // dele. Nenhum dos dois está no `HOME` daqui — e é justamente o caminho de que
+  // ninguém é dono nesta máquina que ninguém revisaria.
+  const vazio = { env: {} }
+  assert.equal(sanitizar("CI: /home/runner/work/repo/src/b.js", vazio), `CI: ${RAIZ_REDIGIDA}/work/repo/src/b.js`)
+  assert.equal(sanitizar(`de: C:/Users/outra-pessoa/x.js`, vazio), `de: ${RAIZ_REDIGIDA}/x.js`)
+  assert.equal(sanitizar("/Users/alguem/Documents/y.js", vazio), `${RAIZ_REDIGIDA}/Documents/y.js`)
+})
+
+test("texto SEM caminho nenhum atravessa intacto", () => {
+  assert.equal(sanitizar("lease expirada", { env: AMBIENTE }), "lease expirada")
+  assert.equal(sanitizar("nó `n1` está `pending`", { env: AMBIENTE }), "nó `n1` está `pending`")
+})
+
+test("caminho RELATIVO do workspace não é tocado — ele é o dado da auditoria", () => {
+  for (const p of ["src/mission/journal.js", "./tests/a.test.js", "packages/x/src/y.ts"]) {
+    assert.equal(sanitizar(p, { env: AMBIENTE }), p)
+  }
+})
+
+// ── Segredo e caminho juntos ───────────────────────────────────────────────
+
+test("TOKEN e CAMINHO na MESMA mensagem: os dois somem, e o relativo fica", () => {
+  const t = sanitizar(`falhou em ${HOME_WIN}${B}proj${B}a.js com token=segredo-do-usuario`, { env: AMBIENTE })
+  semNome(t)
+  assert.doesNotMatch(t, /segredo-do-usuario/)
+  assert.match(t, /proj\/a\.js/)
+  assert.match(t, /token=\[REDIGIDO\]/)
+})
+
+test("as redações de segredo que já existiam seguem valendo", () => {
+  const t = sanitizar("Authorization: Bearer xyz e api_key: outro", { env: AMBIENTE })
+  assert.doesNotMatch(t, /xyz|outro/)
+})
+
+test("o teto de 500 caracteres continua valendo, e vale DEPOIS da redação", () => {
+  // Cortar antes redigiria só o pedaço que sobrou, e o resto do segredo teria
+  // sido descartado por sorte, não por regra.
+  // Palavras CURTAS de propósito: um bloco de 2000 caracteres iguais é uma
+  // palavra só, e a regra de segredo o reduziria a `[REDIGIDO]` antes de o teto
+  // ter o que cortar — o teste mediria a outra regra.
+  const longo = `${HOME_POSIX}/proj/ ` + "erro na linha x. ".repeat(200)
+  const t = sanitizar(longo, { env: AMBIENTE })
+  assert.equal(t.length, 500)
+  semNome(t)
+  assert.match(t, /^<HOME>\/proj\//)
+})
+
+// ── Erro, stack, cause e campos aninhados ──────────────────────────────────
+
+test("STACK sanitizado não carrega caminho pessoal", () => {
+  const stack = [
+    "Error: quebrou",
+    `    at f (${HOME_WIN}${B}proj${B}src${B}a.js:10:5)`,
+    `    at g (${HOME_POSIX}/proj/src/b.js:3:1)`,
+  ].join("\n")
+  semNome(sanitizar(stack, { env: AMBIENTE }))
+})
+
+test("o STACK não é PERSISTIDO por omissão — `sanitizarProfundo` de um erro traz mensagem e causa", () => {
+  // Um stack é a topografia da máquina inteira, quadro a quadro. O que ele
+  // acrescenta ao ledger já está na mensagem quando a mensagem foi escrita
+  // direito.
+  const e = new Error(`topo em ${HOME_POSIX}/a.js`)
+  e.stack = `Error: topo\n    at f (${HOME_WIN}${B}segredo-de-stack${B}z.js:1:1)`
+  const t = sanitizarProfundo(e, { env: AMBIENTE })
+  assert.match(t, /topo em/)
+  assert.doesNotMatch(t, /segredo-de-stack/, "o stack não entra")
+})
+
+test("CAUSE entra, sanitizada — é a razão real de metade dos erros embrulhados", () => {
+  const raiz = new Error(`raiz em ${HOME_WIN}${B}proj${B}b.js`)
+  const topo = new Error(`topo em ${HOME_POSIX}/proj/a.js`, { cause: raiz })
+  const t = sanitizarProfundo(topo, { env: AMBIENTE })
+  semNome(t)
+  assert.match(t, /topo em/)
+  assert.match(t, /causa: raiz em/)
+  assert.match(t, /proj\/a\.js/)
+  assert.match(t, /proj\/b\.js/)
+})
+
+test("CAUSE que não é erro também é sanitizada", () => {
+  const e = new Error("embrulho", { cause: { arquivo: `${HOME_POSIX}/proj/c.js` } })
+  const t = sanitizarProfundo(e, { env: AMBIENTE })
+  semNome(t)
+  assert.match(t, /proj\/c\.js/)
+})
+
+test("CAMPOS ANINHADOS: objeto, lista e aninhamento fundo são sanitizados", () => {
+  const alvo = {
+    arquivo: `${HOME_WIN}${B}proj${B}a.js`,
+    lista: [`${HOME_POSIX}/proj/b.js`, { fundo: `${HOME_POSIX}/proj/c.js` }],
+    numero: 42,
+    booleano: false,
+    nulo: null,
+  }
+  const r = sanitizarProfundo(alvo, { env: AMBIENTE })
+  semNome(JSON.stringify(r))
+  assert.equal(r.arquivo, `${RAIZ_REDIGIDA}/proj/a.js`)
+  assert.equal(r.lista[0], `${RAIZ_REDIGIDA}/proj/b.js`)
+  assert.equal(r.lista[1].fundo, `${RAIZ_REDIGIDA}/proj/c.js`)
+  assert.equal(r.numero, 42, "número não vira texto")
+  assert.equal(r.booleano, false, "`false` é valor, não ausência")
+  assert.equal(r.nulo, null)
+})
+
+test("aninhamento além do teto vira `[REDIGIDO]` — nunca recursão infinita", () => {
+  const ciclico = { a: {} }
+  ciclico.a.b = ciclico
+  const r = sanitizarProfundo(ciclico, { env: AMBIENTE })
+  assert.equal(JSON.stringify(r).includes("[REDIGIDO]"), true)
+})
+
+// ── Mutation controls ──────────────────────────────────────────────────────
+
+test("MUTATION CONTROL: sem a redação de raiz, o caminho pessoal viaja inteiro", () => {
+  // A função ANTIGA, reconstruída: só segredos.
+  const antiga = (t) => String(t)
+    .replace(/\b[A-Za-z0-9_-]{20,}\b/g, "[REDIGIDO]")
+    .replace(/(Bearer|token|password|secret|api[_-]?key)[=:\s]+\S+/gi, "$1=[REDIGIDO]")
+    .slice(0, 500)
+
+  const entrada = `falhou em ${HOME_WIN}${B}proj${B}a.js`
+  assert.match(antiga(entrada), new RegExp(NOME), "a mutação deixa o nome pessoal passar")
+  semNome(sanitizar(entrada, { env: AMBIENTE }))
+})
+
+test("MUTATION CONTROL: sem normalizar barras, o caminho do Windows escapa da regra do POSIX", () => {
+  const semNormalizar = (t, raizes) => raizes.reduce((x, r) => x.split(r).join(RAIZ_REDIGIDA), String(t))
+  const entrada = `${HOME_WIN}${B}proj${B}a.js`
+
+  // A raiz normalizada tem barras normais; o texto cru tem invertidas. Sem
+  // normalizar, uma nunca encontra a outra.
+  assert.match(semNormalizar(entrada, raizesPessoais(AMBIENTE)), new RegExp(NOME),
+    "a mutação não casa a raiz com o texto")
+  semNome(sanitizar(entrada, { env: AMBIENTE }))
+})
+
+test("MUTATION CONTROL: comparação sensível a CAIXA deixa metade dos caminhos passar", () => {
+  const sensivel = (t, raizes) => raizes.reduce((x, r) => x.split(r).join(RAIZ_REDIGIDA), t.replace(/\\/g, "/"))
+  const entrada = `c:/users/${NOME.toUpperCase()}/proj/a.js`
+
+  assert.match(sensivel(entrada, raizesPessoais(AMBIENTE)), new RegExp(NOME, "i"),
+    "a mutação não casa a caixa diferente")
+  semNome(sanitizar(entrada, { env: AMBIENTE }))
+})
+
+test("MUTATION CONTROL: sem a raiz ESTRUTURAL, caminho de outra máquina passa", () => {
+  const soAmbiente = (t, env) => raizesPessoais(env)
+    .reduce((x, r) => x.split(r).join(RAIZ_REDIGIDA), String(t).replace(/\\/g, "/"))
+  const deOutraMaquina = "/home/outro-operador/proj/a.js"
+
+  assert.match(soAmbiente(deOutraMaquina, AMBIENTE), /outro-operador/, "a mutação deixa passar")
+  assert.doesNotMatch(sanitizar(deOutraMaquina, { env: AMBIENTE }), /outro-operador/)
+})
+
+test("MUTATION CONTROL: cortar ANTES de redigir descartaria segredo por sorte, não por regra", () => {
+  const cortandoAntes = (t, env) => sanitizar(String(t).slice(0, 500), { env })
+  const longo = "a".repeat(499) + `${HOME_POSIX}/proj/x.js`
+
+  assert.doesNotMatch(cortandoAntes(longo, AMBIENTE), new RegExp(NOME),
+    "aqui as duas coincidem — o corte tirou o trecho")
+  // O caso que separa as duas: o caminho ANTES do corte.
+  const cedo = `${HOME_POSIX}/proj/x.js ` + "b".repeat(2000)
+  semNome(sanitizar(cedo, { env: AMBIENTE }))
 })

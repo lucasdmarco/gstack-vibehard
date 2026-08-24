@@ -41,7 +41,7 @@ import { naoEhObjeto } from "../meta/schema-rules.js"
 /** O positivo, escrito uma vez. Negação dupla em tabela de regra é onde se erra. */
 const ehObjeto = (v) => !naoEhObjeto(v)
 import { autorizacaoDaLease, consumirBudget } from "./lease.js"
-import { registrarTentativa, registrarResultado, desfechoDe, sanitizar } from "./journal.js"
+import { registrarTentativa, registrarResultado, desfechoDe, sanitizarProfundo } from "./journal.js"
 import { problemasDoVeredito } from "./drift.js"
 
 export const MISSION_EXECUTOR_SCHEMA = "gstack.mission-executor.v1"
@@ -108,7 +108,7 @@ function vereditoDoDrift(verificarDrift, anchors) {
     const veredito = verificarDrift(anchors)
     return { veredito, problemas: problemasDoVeredito(veredito, anchors) }
   } catch (e) {
-    return { veredito: null, problemas: [`verificação falhou: ${sanitizar(e && e.message)}`] }
+    return { veredito: null, problemas: [`verificação falhou: ${sanitizarProfundo(e)}`] }
   }
 }
 
@@ -287,7 +287,7 @@ async function chamarAdapterUmaVez(adapter, ctx) {
   try {
     return traduzirResposta(await adapter(ctx))
   } catch (e) {
-    return { inconclusive: true, reason: `adapter lançou: ${sanitizar(e && e.message)} — exceção não diz se o efeito ocorreu` }
+    return { inconclusive: true, reason: `adapter lançou: ${sanitizarProfundo(e)} — exceção não diz se o efeito ocorreu` }
   }
 }
 
@@ -296,7 +296,7 @@ function traduzirResposta(r) {
   if (naoEhObjeto(r) || !DESFECHOS_DO_ADAPTER.includes(r.type)) {
     return { inconclusive: true, reason: `adapter devolveu desfecho fora do vocabulário: ${JSON.stringify(r && r.type)}` }
   }
-  return { type: r.type, detail: sanitizar(r.detail), usage: { ...(r.usage || {}) } }
+  return { type: r.type, detail: sanitizarProfundo(r.detail), usage: { ...(r.usage || {}) } }
 }
 
 const resultado = (campos) => Object.freeze({

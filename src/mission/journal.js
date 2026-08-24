@@ -291,14 +291,119 @@ function problemaDoOutcome(journal, outcome) {
  * Mensagem de erro é o lugar clássico onde segredo vaza: caminho absoluto com
  * nome de usuário, token na querystring, header de autorização ecoado. O journal
  * é durável — o que entra nele fica.
+ *
+ * ═══ O QUE ESTA FUNÇÃO PROMETIA E NÃO FAZIA ═══
+ *
+ * O comentário acima já citava "caminho absoluto com nome de usuário" antes de a
+ * redação existir. Ela redigia segredo e deixava o caminho pessoal passar
+ * inteiro: `C:\\Users\\<nome>\\...` viajava para o ledger e, de lá, para
+ * qualquer artefato de release construído a partir dele. Documentação que
+ * descreve a intenção em vez do comportamento é pior do que documentação
+ * nenhuma — quem lê para de conferir.
+ *
+ * ═══ O QUE A REDAÇÃO PRESERVA, DE PROPÓSITO ═══
+ *
+ * O caminho RELATIVO sobrevive. `<HOME>/proj/src/a.js` continua dizendo qual
+ * arquivo falhou, que é o dado de que a auditoria precisa; o que some é a
+ * identidade de quem rodou e a topografia da máquina. Redigir o caminho inteiro
+ * tornaria o ledger inútil para depurar, e um ledger inútil é abandonado — que é
+ * a forma mais completa de perder a auditoria.
  */
-export function sanitizar(texto) {
+export function sanitizar(texto, { env = process.env } = {}) {
   if (texto === null || texto === undefined) return null
-  return String(texto)
-    .replace(/\b[A-Za-z0-9_-]{20,}\b/g, "[REDIGIDO]")
-    .replace(/(Bearer|token|password|secret|api[_-]?key)[=:\s]+\S+/gi, "$1=[REDIGIDO]")
-    .slice(0, 500)
+  return redigirSegredos(redigirCaminhos(String(texto), env)).slice(0, 500)
 }
+
+const REDIGIDO = "[REDIGIDO]"
+
+/** O que substitui uma raiz pessoal. Estável, para o ledger comparar. */
+export const RAIZ_REDIGIDA = "<HOME>"
+
+/**
+ * As raízes pessoais DESTA máquina, lidas do ambiente.
+ *
+ * `HOMEDRIVE` + `HOMEPATH` entra porque no Windows é comum `USERPROFILE` estar
+ * ausente em serviço e o par existir. O piso de comprimento evita que um
+ * ambiente com `HOME=/` transforme toda barra do texto em `<HOME>`.
+ */
+export function raizesPessoais(env = process.env) {
+  const combinado = env.HOMEDRIVE && env.HOMEPATH ? `${env.HOMEDRIVE}${env.HOMEPATH}` : null
+  return [...new Set([env.HOME, env.USERPROFILE, combinado]
+    .filter((r) => typeof r === "string" && r.length >= 4)
+    .map(barrasNormalizadas))]
+}
+
+/**
+ * Barra invertida vira barra. É o que permite UMA regra cobrir os dois sistemas.
+ *
+ * O texto persistido muda de forma, e isso é deliberado: fidelidade de byte numa
+ * mensagem de erro vale menos do que a garantia de que a mesma regra vale no
+ * Windows e no POSIX. Duas regras paralelas divergem, e a que diverge é sempre a
+ * que ninguém roda.
+ */
+const barrasNormalizadas = (t) => t.replace(/\\/g, "/")
+
+const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/**
+ * A raiz pessoal ESTRUTURAL, para caminhos que não são desta máquina.
+ *
+ * Um relatório vindo do CI ou de outro operador carrega `/home/runner` ou
+ * `C:/Users/outra-pessoa`, e nenhum dos dois está no ambiente daqui. Depender só
+ * de `HOME` deixaria passar exatamente o caminho de que ninguém é dono nesta
+ * máquina — e portanto o que ninguém revisaria.
+ */
+const RAIZ_ESTRUTURAL = /(?:[A-Za-z]:)?\/(?:Users|home)\/[^/\s"'`;:,)\]}]+/gi
+
+function redigirCaminhos(texto, env) {
+  const normalizado = barrasNormalizadas(texto)
+  const comRaizes = raizesPessoais(env).reduce(
+    (t, raiz) => t.replace(new RegExp(escaparRegex(raiz), "gi"), RAIZ_REDIGIDA),
+    normalizado,
+  )
+  return comRaizes.replace(RAIZ_ESTRUTURAL, RAIZ_REDIGIDA)
+}
+
+const redigirSegredos = (t) => t
+  .replace(/(Bearer|token|password|secret|api[_-]?key)[=:\s]+\S+/gi, `$1=${REDIGIDO}`)
+  .replace(/\b[A-Za-z0-9_-]{20,}\b/g, REDIGIDO)
+
+/**
+ * Sanitiza QUALQUER valor: erro, objeto aninhado, lista ou texto.
+ *
+ * ═══ O STACK NÃO É PERSISTIDO ═══
+ *
+ * Um stack é a estrutura de diretórios da máquina inteira, quadro a quadro, e o
+ * que ele acrescenta ao ledger — em que linha estourou — já está na mensagem
+ * quando a mensagem foi escrita direito. Persistir stack seria trocar um dado
+ * marginal por dezenas de caminhos.
+ *
+ * `sanitizar` continua valendo para ele: quem QUISER logar um stack em outro
+ * lugar recebe a mesma redação. O que não acontece é ele entrar aqui por
+ * omissão.
+ *
+ * `cause` ENTRA, porque é a razão real de metade dos erros embrulhados, e vem
+ * sanitizada como o resto.
+ */
+export function sanitizarProfundo(valor, { env = process.env, profundidade = 4 } = {}) {
+  if (profundidade <= 0) return REDIGIDO
+  if (valor instanceof Error) return textoDoErro(valor, { env, profundidade })
+  if (Array.isArray(valor)) return valor.map((v) => sanitizarProfundo(v, { env, profundidade: profundidade - 1 }))
+  if (typeof valor === "string") return sanitizar(valor, { env })
+  if (naoEhObjeto(valor)) return valor
+  return Object.fromEntries(Object.entries(valor)
+    .map(([k, v]) => [k, sanitizarProfundo(v, { env, profundidade: profundidade - 1 })]))
+}
+
+function textoDoErro(erro, { env, profundidade }) {
+  const causa = erro.cause === undefined || erro.cause === null
+    ? null
+    : sanitizarProfundo(erro.cause, { env, profundidade: profundidade - 1 })
+  const partes = [sanitizar(erro.message, { env }), causa === null ? null : `causa: ${textoDaCausa(causa)}`]
+  return partes.filter(Boolean).join(" | ").slice(0, 500)
+}
+
+const textoDaCausa = (c) => (typeof c === "string" ? c : JSON.stringify(c))
 
 // ── Checkpoint: projeção verificável ───────────────────────────────────────
 

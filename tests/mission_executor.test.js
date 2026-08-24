@@ -604,3 +604,24 @@ test("REPLAY continua PURO: não chama `verificarDrift` nem adapter", async () =
   assert.equal(a.chamadas.length, 1, "reconstruir não age")
   assert.equal(refeito.journal.headHash, r.journal.headHash)
 })
+
+const B = String.fromCharCode(92)
+const NOME = "pessoa-de-teste"
+const HOME_WIN = `C:${B}Users${B}${NOME}`
+const semNome = (t) => assert.doesNotMatch(String(t), new RegExp(NOME, "i"),
+  "nome pessoal nao pode sobreviver ao ledger")
+
+// ── O caminho pessoal não chega ao journal ─────────────────────────────────
+
+test("um adapter que LANÇA com caminho pessoal não persiste o caminho no ledger", async () => {
+  const a = { fn: async () => { throw new Error(`ENOENT ${HOME_WIN}${B}proj${B}a.js`) } }
+  const r = await executarTentativa({
+    journal: abrirJournal({ missionId: "m1" }), missao, no, lease: lease(),
+    intent: intent(), adapter: a.fn, verificarDrift: driftLimpo(), grafo, agora: T(1),
+  })
+  assert.equal(r.status, "inconclusive")
+  // A prova vale sobre o LEDGER INTEIRO serializado, e não só sobre o campo que
+  // eu lembrei de olhar.
+  semNome(JSON.stringify(r.journal))
+  semNome(r.reason)
+})
