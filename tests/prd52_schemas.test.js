@@ -292,7 +292,12 @@ test("NEGATIVO: checkpoint com próxima ação em prosa é recusado", async () =
   const base = {
     missionId: "m", runId: "r", planHash: "p", worktreeRef: "w",
     completedTaskIds: [], currentTaskId: "t", nextActionRef: "task:t2",
-    cumulativeUsage: 0, stopReason: null, providerRef: "x", harnessRef: "y",
+    // `stopReason` era `null` nesta fixture, e isso passava — o defeito de
+    // `camposObrigatorios`, que perguntava `f in v` e aceitava nome sem valor.
+    // Um checkpoint é, por definição, uma parada; "parou por motivo nenhum" não
+    // é um checkpoint que alguém consiga retomar. O produtor real sempre põe uma
+    // razão.
+    cumulativeUsage: 0, stopReason: "checkpoint", providerRef: "x", harnessRef: "y",
     createdAt: "2026-08-18",
   }
   assert.deepEqual(problemasDoCheckpoint(base), [])
