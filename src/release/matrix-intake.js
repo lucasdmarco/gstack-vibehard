@@ -109,9 +109,20 @@ export const REGRAS_DO_RELATORIO = Object.freeze([
   { when: (r) => r.schemaVersion !== "gstack.runtime-matrix.v1", problem: (r) => `schema inesperado: ${r.schemaVersion}` },
   { when: (r) => !r.tarball || !r.tarball.sha256, problem: () => "sem `tarball.sha256` — nao diz QUE pacote mediu" },
   { when: (r) => !r.origem || !r.origem.commit, problem: () => "sem `origem.commit` — nao diz de QUANDO e a medicao" },
+  {
+    // ARVORE SUJA NUNCA CERTIFICA. O commit identifica o que estava COMMITADO;
+    // ele nao descreve as edicoes por cima. Um relatorio com `sujo: true` mediu
+    // uma arvore que ninguem consegue reconstruir a partir do SHA -- e evidencia
+    // que so o autor, naquela maquina, naquele minuto, poderia reproduzir.
+    when: (r) => r.origem && r.origem.sujo === true,
+    problem: () => "`origem.sujo` — medicao sobre arvore suja nao e reproduzivel a partir do commit",
+  },
   { when: (r) => !Array.isArray(r.resultados) || r.resultados.length === 0, problem: () => "sem resultados" },
   { when: (r) => !RUNNER_POR_PLATAFORMA[plataformaDe(r)], problem: (r) => `plataforma fora da tabela: ${r.os}` },
 ])
+
+/** Um SHA de git: hexadecimal, de 7 a 40 caracteres. */
+const ehSha = (v) => typeof v === "string" && /^[0-9a-f]{7,40}$/i.test(v)
 
 /** `linux/x64` -> `linux`. */
 const plataformaDe = (relatorio) => String(relatorio.os || "").split("/")[0]
@@ -214,16 +225,56 @@ const parse = (texto) => { try { return JSON.parse(texto) } catch { return null 
  * workflow ja aborta por hash divergente no job, mas essa verificacao vive no
  * shell e nao acompanha o artefato ate aqui.
  */
-export function divergenciasDeProveniencia(docs, { commit = null } = {}) {
+export function divergenciasDeProveniencia(docs, { expectedCommit = null } = {}) {
   const tarballs = new Set(docs.map((d) => d.tarball.sha256))
   const commits = new Set(docs.map((d) => d.origem.commit))
-  const problemas = []
-  if (tarballs.size > 1) problemas.push(`relatorios de TARBALLS diferentes: ${[...tarballs].join(", ")}`)
-  if (commits.size > 1) problemas.push(`relatorios de COMMITS diferentes: ${[...commits].join(", ")}`)
-  if (commit && commits.size === 1 && !commits.has(commit)) {
-    problemas.push(`evidencia e do commit ${[...commits][0]}, e a auditoria pergunta pelo ${commit}`)
+  return [
+    ...(tarballs.size > 1 ? [`relatorios de TARBALLS diferentes: ${[...tarballs].join(", ")}`] : []),
+    ...(commits.size > 1 ? [`relatorios de COMMITS diferentes: ${[...commits].join(", ")}`] : []),
+    ...problemaDoCommitEsperado(commits, expectedCommit),
+  ]
+}
+
+/**
+ * O CORACAO DO FAIL-CLOSED: sem `expectedCommit` nao ha cobertura.
+ *
+ * ═══ O DEFEITO QUE ISTO FECHA ═══
+ *
+ * A versao anterior escrevia `if (commit && ...)`. O `commit &&` era a porta:
+ * quem chamasse sem passar commit pulava a comparacao inteira e recebia os
+ * recibos como se fossem da arvore de agora. E ninguem passava -- nem
+ * `external-pending.js`, nem os defaults `commit = null` de
+ * `prd53-entry-gate.js` e `rc-checklist-prd52.js`.
+ *
+ * O resultado media-se: o runbook declarava 12 de 12 celulas cobertas usando
+ * relatorios do commit `f374bf5` enquanto o HEAD estava dezenas de commits
+ * adiante. Nao era evidencia fraca; era evidencia de OUTRA arvore, contada como
+ * se fosse desta.
+ *
+ * Agora a ausencia de `expectedCommit` e ela propria um problema de
+ * proveniencia. `inconclusive` e o estado honesto: nao se sabe se cobre, e nao
+ * saber nunca conta como cobrir.
+ */
+function problemaDoCommitEsperado(commits, expectedCommit) {
+  if (!ehSha(expectedCommit)) {
+    return ["sem `expectedCommit` — nao ha contra o que conferir, e evidencia sem alvo nao cobre celula"]
   }
-  return problemas
+  const alheios = [...commits].filter((c) => !mesmoCommit(c, expectedCommit))
+  if (alheios.length === 0) return []
+  return [`evidencia e do commit ${alheios.join(", ")}, e a auditoria pergunta pelo ${expectedCommit}`]
+}
+
+/**
+ * SHA curto casa com SHA longo pelo PREFIXO, e so nesse sentido.
+ *
+ * `git rev-parse HEAD` devolve 40 caracteres e um runbook costuma carregar 7.
+ * Exigir igualdade literal reprovaria a evidencia certa pelo formato -- e quem
+ * apanhasse disso acabaria afrouxando a regra inteira para fazer passar.
+ */
+const mesmoCommit = (a, b) => {
+  const [x, y] = [String(a || ""), String(b || "")]
+  const n = Math.min(x.length, y.length)
+  return n >= 7 && x.slice(0, n) === y.slice(0, n)
 }
 
 /**
@@ -233,34 +284,89 @@ export function divergenciasDeProveniencia(docs, { commit = null } = {}) {
  * versao disto: a matriz ficaria com menos celulas do que o operador acha que
  * entregou, e nada diria qual arquivo caiu.
  */
-export function ingerirRelatorios({ cwd = process.cwd(), dir = null, commit = null } = {}) {
+export function ingerirRelatorios({ cwd = process.cwd(), dir = null, expectedCommit = null } = {}) {
   const alvo = dir || join(cwd, RELATORIOS_DIR)
   const lidos = lerRelatorios(alvo)
   const invalidos = lidos
     .map((r) => ({ file: r.file, problems: r.doc ? problemasDoRelatorio(r.doc) : ["JSON invalido"] }))
     .filter((r) => r.problems.length > 0)
   const validos = lidos.filter((r) => r.doc && problemasDoRelatorio(r.doc).length === 0)
-  const proveniencia = divergenciasDeProveniencia(validos.map((r) => r.doc), { commit })
-
-  const receipts = {}
-  for (const { texto, doc } of proveniencia.length === 0 ? validos : []) {
-    const hash = sha256(texto)
-    for (const resultado of doc.resultados) {
-      const celula = celulaDoResultado(doc, resultado, hash)
-      receipts[chaveDaCelula(celula.os, celula.nodeVersion)] = celula
-    }
-  }
+  const proveniencia = divergenciasDeProveniencia(validos.map((r) => r.doc), { expectedCommit })
+  const colhido = colherRecibos(proveniencia.length === 0 ? validos : [])
 
   return {
     schemaVersion: MATRIX_INTAKE_SCHEMA,
     dir: alvo,
+    // A EVIDENCIA DIAGNOSTICA CONTINUA NO DISCO, e `read` continua contando-a.
+    // Um relatorio de outro commit tem valor para quem investiga o que mudou; o
+    // que ele nao tem e valor de COBERTURA. Apagar seria perder historico;
+    // conta-lo seria mentir. Ficam as duas coisas separadas.
     read: lidos.length,
     accepted: proveniencia.length === 0 ? validos.length : 0,
-    rejected: invalidos,
+    expectedCommit: ehSha(expectedCommit) ? expectedCommit : null,
+    // `verified` significa: ha alvo, chegou evidencia, e ela e dele. As tres
+    // coisas. ZERO EVIDENCIA NAO E EVIDENCIA CONFERIDA -- a primeira versao
+    // disto dizia `verified` quando todos os 12 relatorios eram recusados, e um
+    // diretorio vazio produzia a mesma palavra que uma matriz completa.
+    state: estadoDaIngestao({ proveniencia, expectedCommit, aceitos: validos.length }),
+    rejected: [...invalidos, ...colhido.conflitantes],
     provenanceProblems: proveniencia,
-    receipts,
-    invalidCells: Object.entries(receipts)
+    receipts: colhido.receipts,
+    invalidCells: Object.entries(colhido.receipts)
       .map(([key, c]) => ({ key, problems: problemasDaCelula(c) }))
       .filter((c) => c.problems.length > 0),
   }
 }
+
+/**
+ * `verified` exige as tres condicoes. Escrito como tabela porque a tentacao aqui
+ * e responder `verified` por eliminacao -- "nao achei problema, entao esta bom"
+ * --, e ausencia de problema em cima de ausencia de evidencia nao e conferencia.
+ */
+function estadoDaIngestao({ proveniencia, expectedCommit, aceitos }) {
+  const faltas = [
+    proveniencia.length > 0,
+    !ehSha(expectedCommit),
+    aceitos === 0,
+  ]
+  return faltas.some(Boolean) ? "inconclusive" : "verified"
+}
+
+/**
+ * Os recibos por celula, com o CONFLITO recusado em vez de resolvido.
+ *
+ * Duas medicoes da mesma celula que discordam nao sao uma medicao melhor e uma
+ * pior: sao duas afirmacoes incompativeis sobre o mesmo fato. A versao anterior
+ * sobrescrevia em silencio, e a celula ficava com o que o `readdir` devolvesse
+ * por ultimo -- ou seja, o veredito dependia da ordem do sistema de arquivos.
+ *
+ * Repetir a MESMA celula com o MESMO conteudo nao e conflito: e o mesmo
+ * relatorio chegando por dois caminhos, e ele ja e deduplicado por nome.
+ */
+function colherRecibos(validos) {
+  const receipts = {}
+  const conflitantes = []
+  for (const { file, texto, doc } of validos) {
+    const hash = sha256(texto)
+    for (const resultado of doc.resultados) {
+      const celula = celulaDoResultado(doc, resultado, hash)
+      const chave = chaveDaCelula(celula.os, celula.nodeVersion)
+      registrarCelula({ receipts, conflitantes, chave, celula, file })
+    }
+  }
+  // CONFLITO CONTAMINA A CELULA, e nao apenas o segundo recibo: com duas
+  // afirmacoes incompativeis, nenhuma das duas pode ser a boa.
+  for (const c of conflitantes) delete receipts[c.key]
+  return { receipts, conflitantes }
+}
+
+function registrarCelula({ receipts, conflitantes, chave, celula, file }) {
+  const anterior = receipts[chave]
+  if (anterior && !mesmaCelula(anterior, celula)) {
+    conflitantes.push({ file, key: chave, problems: [`recibo CONFLITANTE para ${chave} — duas medicoes discordam, e nenhuma cobre`] })
+    return
+  }
+  receipts[chave] = celula
+}
+
+const mesmaCelula = (a, b) => JSON.stringify(a) === JSON.stringify(b)

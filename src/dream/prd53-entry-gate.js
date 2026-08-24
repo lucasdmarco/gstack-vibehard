@@ -248,12 +248,12 @@ function criteriosDeArtefato(repoRoot) {
  */
 export function prd53EntryGate({ repoRoot = process.cwd(), commit = null, medicoes = null } = {}) {
   const readiness = prd52Readiness(undefined, { repoRoot, commit, medicoes })
-  const entrada = ingerirRelatorios({ cwd: repoRoot, commit })
+  const entrada = ingerirRelatorios({ cwd: repoRoot, expectedCommit: commit })
   const criterios = [
     ...criteriosDoPrd52(readiness),
     criterioP0Aberto(prd51Readiness()),
     ...criteriosExternos({
-      matriz: construirMatriz({ cwd: repoRoot, receipts: entrada.receipts }),
+      matriz: construirMatriz({ cwd: repoRoot, receipts: entrada.receipts, expectedCommit: commit }),
       hooks: statusDosHooksDoCodex(),
       plano: planoDeCertificacao(),
       intake: entrada,

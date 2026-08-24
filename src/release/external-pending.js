@@ -87,11 +87,12 @@ const preCondicoes = () => VESTIGIOS.map((v) => ({
 }))
 
 /** As células que a execução do CI preencheria, com a chave que o recibo usa. */
-function celulasPendentes(cwd) {
+function celulasPendentes(cwd, expectedCommit) {
   // Com os recibos ja ingeridos: sem isto o runbook listaria as 12 celulas como
   // pendentes mesmo depois de o operador ter trazido os relatorios, e mandaria
   // repetir trabalho ja feito.
-  const m = construirMatriz({ cwd, receipts: ingerirRelatorios({ cwd }).receipts })
+  const entrada = ingerirRelatorios({ cwd, expectedCommit })
+  const m = construirMatriz({ cwd, receipts: entrada.receipts, expectedCommit })
   return m.cells
     .filter((c) => c.verdict === "not_run")
     .map((c) => ({ key: chaveDaCelula(c.os, c.nodeVersion), os: c.os, nodeVersion: c.nodeVersion, verdict: c.verdict }))
@@ -126,7 +127,7 @@ export function construirPendenciasExternas({ cwd = process.cwd(), commit = null
       // prova registro, nunca execução.
       closesWith: PASSOS.find((p) => p.id === "enforcement").comando,
     },
-    supportMatrix: { pendingCells: celulasPendentes(cwd) },
+    supportMatrix: { pendingCells: celulasPendentes(cwd, commit) },
     doesNotAuthorize: [
       "não declara nada certificado — é o que FALTA, não o que foi feito",
       "não substitui a execução: célula sem recibo continua `not_run`",

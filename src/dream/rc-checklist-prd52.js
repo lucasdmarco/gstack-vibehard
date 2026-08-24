@@ -122,8 +122,8 @@ export function medicoesAoVivo({ repoRoot = process.cwd(), commit = null } = {})
   // matriz era construida SEM recibo nenhum e as 12 celulas ficavam `not_run`
   // mesmo com o `runtime-compat` verde -- e o criterio culpava o CI por nao ter
   // rodado quando o que faltava era alguem LER o que ele produziu.
-  const entrada = ingerirRelatorios({ cwd: repoRoot, commit })
-  const matriz = construirMatriz({ cwd: repoRoot, receipts: entrada.receipts })
+  const entrada = ingerirRelatorios({ cwd: repoRoot, expectedCommit: commit })
+  const matriz = construirMatriz({ cwd: repoRoot, receipts: entrada.receipts, expectedCommit: commit })
   const hooks = statusDosHooksDoCodex()
   const fronteira = relatorioDaFronteira(repoRoot)
   return {
