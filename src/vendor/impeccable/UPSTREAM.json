@@ -6,7 +6,6 @@
   "auditedCommitSubject": "Sync generated provider output",
   "license": "Apache-2.0",
   "licenseFile": "./LICENSE",
-  "licenseSha256": "sha256:fc0673369dae07c045c46869d3d4c9113678c77fcc7d3b4e3a39ac074cfa68b6",
   "upstreamNodeFloor": ">=22.12.0",
   "gstackNodeFloor": ">=18",
   "mirroredByThisSession": true,
@@ -18,5 +17,26 @@
     "files": 25,
     "totalLines": 18001,
     "note": "Tamanho real medido nesta sessao via `find cli/engine -type f ... | xargs wc -l`. Escopo vendorizado ate agora (ver upstream-map.md) e um PRIMEIRO RECORTE pequeno e real, nao o motor completo."
-  }
+  },
+  "hashAlgorithm": "sha256",
+  "hashVersion": "gstack.vendor-hash.v1",
+  "hashNote": "sourceHash e a identidade CANONICA: UTF-8, sem BOM, EOL LF, hasheado DEPOIS da canonizacao -- igual em Windows, Linux e macOS. `licenseSha256` guardava o hash do CHECKOUT WINDOWS (sha256:fc0673369dae0..., 10957 bytes) e o Linux media sha256:02bb8c3b4e70190e3986... (10766 bytes) sem ninguem ter tocado no arquivo. Ver src/skills/vendor-provenance.js.",
+  "licenseSourceHash": "sha256:02bb8c3b4e70190e3986c0404ad2fd8d639b4f534252d82379cc1b502b6d1812",
+  "files": [
+    {
+      "path": "LICENSE",
+      "type": "text",
+      "sourceHash": "sha256:02bb8c3b4e70190e3986c0404ad2fd8d639b4f534252d82379cc1b502b6d1812"
+    },
+    {
+      "path": "NOTICE",
+      "type": "text",
+      "sourceHash": "sha256:4de951f9ecb64796fc2f8acf65ddce3e2d1dafbd791a0fccd3155061e57ad981"
+    },
+    {
+      "path": "shared/color.mjs",
+      "type": "text",
+      "sourceHash": "sha256:01a68231413473f2c1183e12663ccf8aca26a87d067de75fbf3c21e73b751a83"
+    }
+  ]
 }

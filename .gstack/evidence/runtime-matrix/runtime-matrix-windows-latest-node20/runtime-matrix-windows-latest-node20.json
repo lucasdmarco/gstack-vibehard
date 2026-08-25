@@ -1,0 +1,143 @@
+{
+  "schemaVersion": "gstack.runtime-matrix.v1",
+  "os": "win32/x64",
+  "os_coverage": "windows_local",
+  "tarball": {
+    "path": "gstack-vibehard-installer-5.108.0.tgz",
+    "sha256": "sha256:5e9ede829c4b6f2a5aa3faf9fe231725438055e9152e185e2fddbdc716c92529"
+  },
+  "origem": {
+    "commit": "f374bf5261b880bb75d8d50cd998b492cb37a092",
+    "sujo": true
+  },
+  "install": {
+    "offline": true,
+    "cacheSeed": "dist-matrix/npm-cache"
+  },
+  "generatedAt": "2026-08-20T18:44:50.766Z",
+  "resultados": [
+    {
+      "node": "v20.20.2",
+      "npm": "10.8.2",
+      "os": "win32/x64",
+      "ambiente": {
+        "processVersion": "v20.20.2",
+        "nodeNoPath": "C:\\hostedtoolcache\\windows\\node\\20.20.2\\x64\\node.exe",
+        "pathApontaAlvo": true,
+        "doctorVersion": "v20.20.2"
+      },
+      "sqlite_available": false,
+      "backend_observado": "jsonl_fallback",
+      "degradacao_autorizada": true,
+      "verdict": "runtime_compatible",
+      "checks": [
+        {
+          "nome": "install",
+          "ok": true,
+          "detalhe": {
+            "tarball": "gstack-vibehard-installer-5.108.0.tgz"
+          }
+        },
+        {
+          "nome": "doctor",
+          "ok": true,
+          "detalhe": {
+            "node": "v20.20.2",
+            "os": "Windows"
+          }
+        },
+        {
+          "nome": "dream-audit",
+          "ok": true,
+          "detalhe": {
+            "REAL": 24,
+            "PARTIAL": 1,
+            "PLACEBO": 0
+          }
+        },
+        {
+          "nome": "create",
+          "ok": true,
+          "detalhe": {
+            "mode": "lite"
+          }
+        },
+        {
+          "nome": "context",
+          "ok": true,
+          "detalhe": {
+            "indexado": true
+          }
+        },
+        {
+          "nome": "verify",
+          "ok": true,
+          "detalhe": {
+            "status": "ready_with_warnings",
+            "archetype": "unknown"
+          }
+        },
+        {
+          "nome": "proof-negativo",
+          "ok": true,
+          "detalhe": {
+            "blockers": 1
+          }
+        },
+        {
+          "nome": "proof-parcial",
+          "ok": true,
+          "detalhe": {
+            "cenario": "partial_structured_execution",
+            "dreamAuditOk": true,
+            "ready": false
+          }
+        },
+        {
+          "nome": "state",
+          "ok": true,
+          "detalhe": {
+            "backend": "jsonl_fallback",
+            "file": "state.jsonl"
+          }
+        },
+        {
+          "nome": "uninstall",
+          "ok": true,
+          "detalhe": {
+            "removido": "node_modules\\@gstack-vibehard\\installer"
+          }
+        },
+        {
+          "nome": "isolamento",
+          "ok": true,
+          "detalhe": {
+            "escopo": 8
+          }
+        }
+      ],
+      "falhas": []
+    }
+  ],
+  "completude": {
+    "ok": true,
+    "esperadas": [
+      "v20.20.2"
+    ],
+    "medidas": [
+      "v20.20.2"
+    ],
+    "faltando": [],
+    "motivo": null
+  },
+  "leituras": {
+    "strict": {
+      "ok": true,
+      "motivo": null
+    },
+    "declared_degradation": {
+      "ok": true,
+      "motivo": null
+    }
+  }
+}
