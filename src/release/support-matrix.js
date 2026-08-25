@@ -55,14 +55,14 @@ export const chaveDaCelula = (os, nodeVersion) => `${os}::node${nodeVersion}`
  * passar em `problemasDaCelula`, porque `pass` sem os quatro recibos é recusado
  * pelo schema do S52.A — um verde alegado não vira verde por ser alegado.
  */
-export function construirMatriz({ cwd = process.cwd(), receipts = {}, arch = "x64" } = {}) {
+export function construirMatriz({ cwd = process.cwd(), receipts = {}, arch = "x64", expectedCommit = null } = {}) {
   const grade = gradeDeclarada(cwd)
+  const proveniencia = receiptsUsaveis(receipts, expectedCommit)
   const cells = []
   for (const os of grade.os) {
     for (const nodeVersion of grade.node) {
       const chave = chaveDaCelula(os, nodeVersion)
-      const informada = receipts[chave]
-      const celula = informada || celulaNaoExecutada({ os, arch, nodeVersion })
+      const celula = proveniencia.usaveis[chave] || celulaNaoExecutada({ os, arch, nodeVersion })
       cells.push({ key: chave, ...celula, problems: problemasDaCelula(celula) })
     }
   }
@@ -74,7 +74,75 @@ export function construirMatriz({ cwd = process.cwd(), receipts = {}, arch = "x6
     // A matriz PÚBLICA só tem célula provada — é o que pode virar frase.
     proven: matrizPublica(cells).map((c) => c.key),
     invalidCells: cells.filter((c) => c.problems.length > 0).map((c) => ({ key: c.key, problems: c.problems })),
+    provenance: {
+      expectedCommit: ehSha(expectedCommit) ? expectedCommit : null,
+      state: proveniencia.state,
+      problems: proveniencia.problems,
+      // O que foi DESCARTADO fica nomeado. Uma matriz que simplesmente ignorasse
+      // recibos alheios pareceria idêntica a uma que nunca os recebeu, e quem
+      // depositou os relatórios não teria como saber por que não contaram.
+      discarded: proveniencia.discarded,
+    },
   }
+}
+
+/** Um SHA de git: hexadecimal, de 7 a 40 caracteres. */
+const ehSha = (v) => typeof v === "string" && /^[0-9a-f]{7,40}$/i.test(v)
+
+const mesmoCommit = (a, b) => {
+  const [x, y] = [String(a || ""), String(b || "")]
+  const n = Math.min(x.length, y.length)
+  return n >= 7 && x.slice(0, n) === y.slice(0, n)
+}
+
+/**
+ * OS RECIBOS QUE PODEM COBRIR CÉLULA, e por que os outros não podem.
+ *
+ * ═══ FAIL-CLOSED NA API, E NÃO NO CALLSITE ═══
+ *
+ * Antes, esta função aceitava qualquer `receipts` e os usava. A verificação de
+ * proveniência morava em quem chamava — e três chamadores em quatro não
+ * chamavam. Corrigir só o callsite deixaria a próxima chamada livre para repetir
+ * o defeito, e o defeito é silencioso por natureza: ele produz VERDE.
+ *
+ * Aqui a regra é da função. Sem `expectedCommit`, nenhum recibo cobre; com ele,
+ * só cobre o recibo que declara o mesmo commit. Um recibo que não diz de onde
+ * veio (`sourceCommit` ausente) também não cobre — evidência sem origem é
+ * evidência de coisa nenhuma.
+ *
+ * FORMA ERRADA REPROVA EM VOZ ALTA. `receipts` é um MAPA de chave de célula para
+ * célula; uma lista indexa por posição e daria `undefined` em toda chave,
+ * produzindo doze `not_run` que pareceriam um CI que nunca rodou. O erro do
+ * chamador viraria um diagnóstico errado sobre o CI.
+ */
+function receiptsUsaveis(receipts, expectedCommit) {
+  const forma = problemaDeForma(receipts)
+  if (forma) return { usaveis: {}, state: "inconclusive", problems: [forma], discarded: [] }
+  if (!ehSha(expectedCommit)) {
+    const problema = "sem `expectedCommit` — sem alvo, recibo nenhum cobre célula"
+    return { usaveis: {}, state: "inconclusive", problems: [problema], discarded: Object.keys(receipts) }
+  }
+  const usaveis = {}
+  const discarded = []
+  for (const [chave, celula] of Object.entries(receipts)) {
+    const motivo = motivoParaDescartar(celula, expectedCommit)
+    if (motivo) discarded.push(`${chave}: ${motivo}`)
+    else usaveis[chave] = celula
+  }
+  return { usaveis, state: "verified", problems: [], discarded }
+}
+
+function problemaDeForma(receipts) {
+  if (Array.isArray(receipts)) return "`receipts` veio como LISTA — o esperado é um mapa de chave de célula para célula"
+  if (!receipts || typeof receipts !== "object") return "`receipts` não é um mapa"
+  return null
+}
+
+function motivoParaDescartar(celula, expectedCommit) {
+  if (!celula || typeof celula !== "object") return "recibo malformado"
+  if (!celula.sourceCommit) return "recibo sem `sourceCommit` — não diz de que árvore veio"
+  if (!mesmoCommit(celula.sourceCommit, expectedCommit)) return `recibo é do commit ${celula.sourceCommit}, e a auditoria pergunta pelo ${expectedCommit}`
+  return null
 }
 
 function contar(cells) {

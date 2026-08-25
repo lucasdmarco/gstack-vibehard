@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs"
 import { cleanupTmp } from "./helpers/tmp.js"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -24,6 +24,7 @@ const repoRoot = path.resolve(import.meta.dirname, "..")
 // PRD26/testes existentes (runtime_e2e.test.js): npm.cmd não spawna com
 // shell:false no Windows — mesmo padrão de test-pack.mjs/test-e2e-lifecycle.mjs.
 const isWin = process.platform === "win32"
+const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8"))
 
 function runNpmSbom(cwd, opts = {}) {
   const args = ["sbom", "--sbom-format", "cyclonedx", "--omit", "dev"]
@@ -37,7 +38,24 @@ test("npm sbom --sbom-format cyclonedx: produz CycloneDX 1.5 bem-formado do pack
   const bom = JSON.parse(out)
   assert.equal(bom.bomFormat, "CycloneDX")
   assert.equal(bom.specVersion, "1.5")
-  assert.equal(bom.metadata.component.name, "gstack_vibehard")
+  // CAUSA RAIZ DA FALHA 1124 DO RC1: `metadata.component.name` do npm sbom é o
+  // BASENAME DO DIRETÓRIO, não o nome do package. No CI o checkout é
+  // `.../gstack-vibehard/gstack-vibehard`, então o valor vinha `gstack-vibehard`
+  // e o teste, que tinha `gstack_vibehard` fixo, reprovava por causa de ONDE o
+  // repositório foi clonado.
+  //
+  // O CONTRATO EXPLÍCITO é este: o nome é derivado do diretório, e a identidade
+  // ESTÁVEL do pacote está no `purl`, que vem do `package.json`. As duas coisas
+  // são cobradas, cada uma pelo que é.
+  assert.equal(bom.metadata.component.name, path.basename(repoRoot),
+    "o nome do componente raiz é o basename do diretório — comportamento do npm, não do produto")
+  // No purl o ESCOPO é percent-encoded e a barra separadora permanece:
+  // `pkg:npm/%40gstack-vibehard/installer@5.108.0`. Codificar o nome inteiro
+  // escaparia a barra também e inventaria um purl que o npm não emite.
+  const [escopo, semEscopo] = pkg.name.split("/")
+  assert.equal(bom.metadata.component.purl,
+    `pkg:npm/${encodeURIComponent(escopo)}/${semEscopo}@${pkg.version}`,
+    "o `purl` carrega a identidade REAL do pacote, e essa não depende do diretório")
   assert.ok(Array.isArray(bom.components), "SBOM lista componentes (dependências reais)")
 })
 
