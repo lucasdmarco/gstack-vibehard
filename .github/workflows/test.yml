@@ -36,6 +36,15 @@ jobs:
 
   test:
     strategy:
+      # `fail-fast: false` — sem isto, UM sistema derruba a evidencia dos outros
+      # dois. Medido: o runner do ubuntu foi preemptado aos 4,6 min com ZERO teste
+      # reprovado (`The runner has received a shutdown signal`), e macOS e windows
+      # foram CANCELADOS em cascata aos 4,9 e 4,7 -- sem chegar ao ponto que este
+      # RC precisa medir. Preempcao de um SO deve custar aquele SO, nao a run.
+      #
+      # `runtime-compat` e `test-node-next` ja declaravam isto; este job era o
+      # unico da suite sem a declaracao.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
