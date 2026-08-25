@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { cleanupTmp } from "./helpers/tmp.js"
 import { pathToFileURL } from "node:url"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
@@ -61,7 +62,7 @@ test("binário crítico em local SUSPEITO (temp/cwd) → critical (PATH hijack)"
     assert.equal(git.status, "critical")
     assert.match(git.detail, /PATH hijack/)
     assert.equal(r.risk, "high")
-  } finally { await rm(dir, { recursive: true, force: true }) }
+  } finally { cleanupTmp(dir) }
 })
 
 test("binário crítico AUSENTE → warning; opcional ausente → ok", async () => {
@@ -92,7 +93,7 @@ test("riskLevel: critical > warning > none", async () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, readdirSync, mkdirSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, mkdirSync } from "node:fs"
 
 /** Um exec que REGISTRA a argv em vez de executar. */
 function execEspiao(resposta = "https://registry.npmjs.org\n") {
@@ -167,7 +168,7 @@ test("MUTATION CONTROL: npm REAL sem os flags GRAVA; com os flags não grava", (
   // Toda escrita deste teste acontece dentro do seu próprio diretório
   // descartável — nada é escrito fora do sandbox.
   const raiz = mkdtempSync(path.join(tmpdir(), "gstack-npm-escrita-"))
-  t.after(() => { try { rmSync(raiz, { recursive: true, force: true }) } catch { /* melhor esforço */ } })
+  t.after(() => { cleanupTmp(raiz) })
 
   const semFlags = path.join(raiz, "sem-flags")
   const comFlags = path.join(raiz, "com-flags")
@@ -246,7 +247,7 @@ function rodarNpm(cache, args) {
 const cacheNovo = (t, nome) => {
   const d = path.join(mkdtempSync(path.join(tmpdir(), "gstack-npmcache-")), nome)
   mkdirSync(d, { recursive: true })
-  t.after(() => { try { rmSync(path.dirname(d), { recursive: true, force: true }) } catch { /* melhor esforço */ } })
+  t.after(() => { cleanupTmp(path.dirname(d)) })
   return d
 }
 

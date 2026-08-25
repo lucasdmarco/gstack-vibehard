@@ -1,10 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync, existsSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs"
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import { gunzipSync } from "node:zlib"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { cleanupTmp } from "./helpers/tmp.js"
 import {
   sourceHash, packageHash, bytesCanonicos, verificarVendor, problemasDoManifest,
   divergenciasDeCobertura, HASH_ALGORITMO, HASH_VERSAO, TIPOS_DE_ARQUIVO,
@@ -182,7 +183,7 @@ test("CHECKOUT com `autocrlf` OPOSTO confere igual — a âncora não é do work
   // arquivo roda pela primeira vez. Em vez disso, um repositório sintético leva
   // os bytes vendorizados REAIS por uma ida e volta de conversão de EOL.
   const dir = mkdtempSync(path.join(tmpdir(), "gstack-eol-"))
-  t.after(() => { try { rmSync(dir, { recursive: true, force: true }) } catch { /* melhor esforço */ } })
+  t.after(() => { cleanupTmp(dir) })
 
   const u = up()
   const origem = path.join(dir, "origem")
@@ -248,7 +249,7 @@ function extrair(tgz) {
   return arquivos
 }
 
-const campoTar = (b, ini, len) => b.subarray(ini, ini + len).toString("utf-8").replace(/ .*$/, "")
+const campoTar = (b, ini, len) => b.subarray(ini, ini + len).toString("utf-8").replace(/\0.*$/, "")
 
 /**
  * Um cabecalho tar de 512 bytes.
@@ -263,7 +264,7 @@ function cabecalho(bruto, off) {
   const tipo = campoTar(bruto, off + 156, 1)
   return {
     nome: nome && prefixo ? prefixo + "/" + nome : nome,
-    tamanho: parseInt(bruto.subarray(off + 124, off + 136).toString("ascii").replace(/ | /g, ""), 8) || 0,
+    tamanho: parseInt(bruto.subarray(off + 124, off + 136).toString("ascii").replace(/\0| /g, ""), 8) || 0,
     ehArquivo: tipo === "0" || tipo === "",
   }
 }
@@ -278,7 +279,7 @@ test("`packageHash` sai do TARBALL, e o conteúdo do pacote canoniza para o `sou
   // `sourceHash` sozinho não diz o que foi publicado — o pacote pode ter sido
   // montado de outra árvore. Esta é a ponte entre as duas identidades.
   const dir = mkdtempSync(path.join(tmpdir(), "gstack-pack-"))
-  t.after(() => { try { rmSync(dir, { recursive: true, force: true }) } catch { /* melhor esforço */ } })
+  t.after(() => { cleanupTmp(dir) })
 
   let tgz
   try {
@@ -386,5 +387,5 @@ test("um manifesto sintético inteiro, gerado e conferido, fecha o ciclo", () =>
     // Um byte a mais no binário: muda.
     writeFileSync(path.join(dir, "sub", "b.bin"), Buffer.from([0x00, 0x0d, 0x0a, 0xff, 0x01]))
     assert.equal(verificarVendor({ manifest, ler }).ok, false)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally { cleanupTmp(dir) }
 })

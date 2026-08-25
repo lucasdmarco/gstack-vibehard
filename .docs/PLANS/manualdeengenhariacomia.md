@@ -2141,8 +2141,3 @@ documentacao e responsabilidade humana.
 
 Automatize o trabalho repetivel. Preserve as decisoes importantes. Nunca terceirize
 a verdade para o modelo.
-
-
-
-
-
