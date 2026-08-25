@@ -691,3 +691,70 @@ test("`.gitignore` NÃO ganhou `dist-matrix` — a correção foi tirar do check
     "ignorar cegaria o oráculo para arquivo não rastreado, que é o caso que ele existe para ver")
   assert.doesNotMatch(ignore, /^\s*runtime-matrix-/m)
 })
+
+/**
+ * O CONTEXTO `runner` NÃO EXISTE EM `env:` DE JOB — e este teste existe porque o
+ * GitHub recusou o workflow INTEIRO por causa disso.
+ *
+ * A mensagem foi `HTTP 422: Unrecognized named-value: 'runner'`, e a consequência
+ * é pior do que um job vermelho: um workflow que não parseia **não roda**, então
+ * não há execução para inspecionar nem log para ler. O erro só aparece no
+ * momento do dispatch, depois do push — tarde demais num fluxo de congelamento
+ * de candidato, onde qualquer mudança de workflow invalida o SHA.
+ *
+ * `runner`, `steps` e `job` só são resolvidos DENTRO de um step. Em `env:` de job
+ * valem `github`, `inputs`, `vars`, `secrets`, `matrix` e `needs` — e mais nada.
+ */
+const CONTEXTOS_PROIBIDOS_EM_JOB = Object.freeze(["runner", "steps", "job", "env"])
+
+/** As linhas de `env:` no nível de JOB (indentação de 4 espaços). */
+function envDeJob(yml) {
+  const linhas = yml.split("\n")
+  const achados = []
+  let dentro = false
+  for (const l of linhas) {
+    if (/^    env:\s*$/.test(l)) { dentro = true; continue }
+    if (dentro) {
+      if (/^      \S/.test(l)) { achados.push(l); continue }
+      dentro = false
+    }
+  }
+  return achados
+}
+
+test("nenhum `env:` de JOB usa contexto que só existe dentro de step", () => {
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  for (const linha of envDeJob(yml)) {
+    for (const ctx of CONTEXTOS_PROIBIDOS_EM_JOB) {
+      assert.doesNotMatch(linha, new RegExp(`\\$\\{\\{\\s*${ctx}\\.`),
+        `\`env:\` de job usando \`${ctx}.\` — o GitHub recusa o workflow INTEIRO, e um workflow que não parseia não roda: ${linha.trim()}`)
+    }
+  }
+})
+
+test("`${RUNNER_TEMP}` também não resolve em `env:` — o valor ficaria literal", () => {
+  // A primeira tentativa de correção trocou `${{ runner.temp }}` por
+  // `${RUNNER_TEMP}` no mesmo `env:` de job. O GitHub aceitaria o parse, mas o
+  // valor NÃO é expandido: `$DIST` no shell renderia a string
+  // `${RUNNER_TEMP}/gstack-matrix`, e `mkdir` criaria um diretório com esse nome
+  // literal. Falha silenciosa é pior que 422.
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  for (const linha of envDeJob(yml)) {
+    assert.doesNotMatch(linha, /\$\{RUNNER_TEMP\}/,
+      `\`env:\` de job com \`\${RUNNER_TEMP}\` — não é expandido, vira caminho literal: ${linha.trim()}`)
+  }
+})
+
+test("os steps que usam `$DIST`/`$RELATORIO` DECLARAM as variáveis localmente", () => {
+  // O par positivo: tirar do job só está certo se os steps passarem a declarar.
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  const blocos = yml.split(/\n      - /).slice(1)
+  for (const bloco of blocos) {
+    const usa = [...bloco.matchAll(/\$(?:\{)?(DIST|RELATORIO|RELATORIOS|AGREGADO)\b/g)].map((m) => m[1])
+    if (usa.length === 0) continue
+    for (const nome of new Set(usa)) {
+      assert.match(bloco, new RegExp(`^\\s+${nome}:`, "m"),
+        `step usa \`$${nome}\` sem declará-la no próprio \`env:\``)
+    }
+  }
+})

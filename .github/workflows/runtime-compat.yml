@@ -145,9 +145,6 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         node: [18, 20, 22, 24]
     runs-on: ${{ matrix.os }}
-    env:
-      DIST: ${{ runner.temp }}/gstack-matrix
-      RELATORIO: ${{ runner.temp }}/runtime-matrix-${{ matrix.os }}-node${{ matrix.node }}.json
     steps:
       - uses: actions/checkout@v4
         with:
@@ -167,6 +164,8 @@ jobs:
       # divergente faria a matriz medir outro artefato sem ninguém notar.
       - name: "Verifica o manifest (git SHA, versão, SHA-256)"
         shell: bash
+        env:
+          DIST: ${{ runner.temp }}/gstack-matrix
         run: |
           set -euo pipefail
           NAME=$(node -p "require(process.env.DIST + '/manifest.json').tarball")
@@ -187,6 +186,9 @@ jobs:
       # PROÍBE rede em vez de apenas evitá-la.
       - name: "Matriz de runtime (Node ${{ matrix.node }})"
         shell: bash
+        env:
+          DIST: ${{ runner.temp }}/gstack-matrix
+          RELATORIO: ${{ runner.temp }}/runtime-matrix-${{ matrix.os }}-node${{ matrix.node }}.json
         run: |
           set -euo pipefail
           NAME=$(node -p "require(process.env.DIST + '/manifest.json').tarball")
@@ -227,9 +229,6 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ubuntu-latest
-    env:
-      RELATORIOS: ${{ runner.temp }}/relatorios
-      AGREGADO: ${{ runner.temp }}/agregado-${{ matrix.os }}.json
     steps:
       - uses: actions/checkout@v4
         with:
@@ -246,6 +245,9 @@ jobs:
 
       - name: "Agrega os quatro Nodes de ${{ matrix.os }} e calcula as leituras"
         shell: bash
+        env:
+          RELATORIOS: ${{ runner.temp }}/relatorios
+          AGREGADO: ${{ runner.temp }}/agregado-${{ matrix.os }}.json
         run: |
           set -euo pipefail
           ARQS=$(find "$RELATORIOS" -name 'runtime-matrix-${{ matrix.os }}-node*.json' | sort)
