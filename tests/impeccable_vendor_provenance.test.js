@@ -2,7 +2,9 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, existsSync } from "node:fs"
 import { createHash } from "node:crypto"
+import { execFileSync } from "node:child_process"
 import path from "node:path"
+import { sourceHash, verificarVendor, divergenciasDeCobertura } from "../src/skills/vendor-provenance.js"
 
 /**
  * PRD49 S49.2A — proveniência do vendor snapshot real do Impeccable. Prova que
@@ -13,6 +15,10 @@ import path from "node:path"
 const repoRoot = path.resolve(import.meta.dirname, "..")
 const vendorDir = path.join(repoRoot, "src", "vendor", "impeccable")
 const sha256 = (buf) => "sha256:" + createHash("sha256").update(buf).digest("hex")
+const lerVendor = (rel) => {
+  const q = path.join(vendorDir, rel)
+  return existsSync(q) ? readFileSync(q) : null
+}
 
 test("UPSTREAM.json: schema real — commit auditado, licença Apache-2.0, mirroredByThisSession real", () => {
   const up = JSON.parse(readFileSync(path.join(vendorDir, "UPSTREAM.json"), "utf-8"))
@@ -29,7 +35,15 @@ test("LICENSE: arquivo Apache-2.0 real presente, hash bate com UPSTREAM.json", (
   assert.match(content, /Apache License/)
   assert.match(content, /Copyright 2025 Paul Bakaus/)
   const up = JSON.parse(readFileSync(path.join(vendorDir, "UPSTREAM.json"), "utf-8"))
-  assert.equal(sha256(readFileSync(licensePath)), up.licenseSha256)
+  // CANÔNICO, não os bytes do worktree (RC2, item 3). `licenseSha256` guardava o
+  // hash do checkout Windows (CRLF, 10957 bytes) e o Linux media 10766 bytes com
+  // outro hash, sem ninguém ter tocado no arquivo — a âncora media a
+  // configuração do git, não o conteúdo.
+  assert.equal(sourceHash(readFileSync(licensePath), "text"), up.licenseSourceHash)
+  assert.equal(up.licenseSha256, undefined, "a âncora dependente de SO não pode voltar")
+  assert.notEqual(up.licenseSourceHash,
+    "sha256:fc0673369dae07c045c46869d3d4c9113678c77fcc7d3b4e3a39ac074cfa68b6",
+    "esse era o valor do checkout Windows")
 })
 
 test("NOTICE: existe e cita o commit auditado + a proveniência", () => {
@@ -47,8 +61,44 @@ test("upstream-map.md: TODO arquivo listado como vendorizado existe de verdade e
   for (const [, gstackPath, , recordedSha] of rows) {
     const full = path.join(vendorDir, gstackPath)
     assert.ok(existsSync(full), `${gstackPath} está no mapa mas não existe em disco`)
-    assert.equal(sha256(readFileSync(full)).replace("sha256:", ""), recordedSha, `${gstackPath}: hash em disco bate com o mapa`)
+    assert.equal(sourceHash(readFileSync(full), "text").replace("sha256:", ""), recordedSha,
+      `${gstackPath}: hash CANÔNICO bate com o mapa`)
   }
+})
+
+test("os arquivos vendorizados conferem com o manifesto, pela régua canônica", () => {
+  const up = JSON.parse(readFileSync(path.join(vendorDir, "UPSTREAM.json"), "utf-8"))
+  const r = verificarVendor({ manifest: up, ler: lerVendor })
+  assert.deepEqual(r.problems, [])
+  assert.equal(r.ok, true)
+})
+
+test("o `sourceHash` de cada arquivo é o do BLOB do git — igual em qualquer clone", () => {
+  const up = JSON.parse(readFileSync(path.join(vendorDir, "UPSTREAM.json"), "utf-8"))
+  for (const f of up.files) {
+    const rel = `src/vendor/impeccable/${f.path}`
+    const blob = execFileSync("git", ["cat-file", "blob", `HEAD:${rel}`], { cwd: repoRoot, maxBuffer: 1e8 })
+    assert.equal(sourceHash(blob, f.type), f.sourceHash, `${f.path}: canônico ≠ blob`)
+  }
+})
+
+test("o mapa cobre TODOS os arquivos vendorizados e não tem entrada ÓRFÃ", () => {
+  const up = JSON.parse(readFileSync(path.join(vendorDir, "UPSTREAM.json"), "utf-8"))
+  const mapaTxt = readFileSync(path.join(vendorDir, "upstream-map.md"), "utf-8")
+  const noMapa = [...mapaTxt.matchAll(/^\| `([^`]+)` \| `(?:text|binary)` \| `sha256:[0-9a-f]{64}` \|/gm)].map((x) => x[1])
+  const d = divergenciasDeCobertura(up.files.map((f) => f.path), noMapa)
+  assert.deepEqual(d.semEntrada, [], "arquivo distribuído sem procedência declarada")
+  assert.deepEqual(d.orfas, [], "procedência declarada para arquivo que ninguém distribui")
+})
+
+test("MUTATION CONTROL: trocar o conteúdo reprova, e o arquivo é NOMEADO", () => {
+  const up = JSON.parse(readFileSync(path.join(vendorDir, "UPSTREAM.json"), "utf-8"))
+  const r = verificarVendor({
+    manifest: up,
+    ler: (rel) => (rel === "LICENSE" ? Buffer.from("outra licenca" + String.fromCharCode(10), "utf-8") : lerVendor(rel)),
+  })
+  assert.equal(r.ok, false)
+  assert.ok(r.problems.some((x) => x.startsWith("LICENSE")))
 })
 
 test("color.mjs vendorizado: nenhuma API exclusiva de Node 22 — roda no floor GStack (>=18)", () => {

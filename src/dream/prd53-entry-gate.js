@@ -25,6 +25,8 @@ import { join } from "node:path"
 import { prd52Readiness, PRD52_EXTERNAL_PENDING } from "./rc-checklist-prd52.js"
 import { prd51Readiness } from "./rc-checklist-prd51.js"
 import { construirMatriz } from "../release/support-matrix.js"
+import { ingerirRelatorios, RELATORIOS_DIR } from "../release/matrix-intake.js"
+import { relatorioDoPrograma } from "./program-completion.js"
 import { statusDosHooksDoCodex } from "../harness/codex-hooks-status.js"
 import { planoDeCertificacao } from "../release/clean-machine-e2e.js"
 import { deriveEngineGates } from "../project-plan/golden-run.js"
@@ -97,12 +99,29 @@ function criteriosDoPrd52(readiness) {
     : unproven(c.id, c.source, c.nao(readiness))))
 }
 
+/**
+ * Por que a matriz ainda não tem célula verde.
+ *
+ * A mensagem anterior dizia "o CI de runtime-compat nunca rodou" e virou FALSA
+ * quando o workflow rodou 12/12 verde — sem que o critério mudasse, porque
+ * ninguém lia os relatórios (S52.O). Um critério que acusa a causa errada manda
+ * a pessoa consertar o que não está quebrado, então a razão agora é DERIVADA do
+ * que a ingestão mediu: quantos relatórios havia, quantos foram aceitos e o que
+ * os recusou.
+ */
+function razaoDaMatriz(matriz, intake) {
+  if (!intake || intake.read === 0) return `nenhum relatório em \`${RELATORIOS_DIR}\` — o CI pode ter rodado; ninguém trouxe o resultado`
+  if (intake.provenanceProblems.length > 0) return `${intake.read} relatório(s) recusado(s) por procedência: ${intake.provenanceProblems.join("; ")}`
+  if (intake.rejected.length > 0) return `${intake.rejected.length} relatório(s) inválido(s): ${intake.rejected.map((r) => `${r.file} (${r.problems[0]})`).join("; ")}`
+  return `${intake.accepted} relatório(s) aceito(s), e ainda assim nenhuma célula fechou os quatro recibos do §26.3`
+}
+
 /** Os critérios que dependem de evidência EXTERNA — máquina, CI, rotação humana. */
-function criteriosExternos({ matriz, hooks, plano }) {
+function criteriosExternos({ matriz, hooks, plano, intake = null }) {
   return [
     matriz.proven.length > 0
       ? met("pacote_cross_os", "support-matrix", `${matriz.proven.length}/${matriz.cells.length} células provadas`)
-      : unproven("pacote_cross_os", "support-matrix", `0/${matriz.cells.length} células provadas — o CI de runtime-compat nunca rodou`),
+      : unproven("pacote_cross_os", "support-matrix", `0/${matriz.cells.length} células provadas — ${razaoDaMatriz(matriz, intake)}`),
     plano.runnable && hooks.enforcementObserved
       ? met("clean_machine_certificado", "clean-machine-e2e", "certificação executada em máquina limpa")
       : unproven("clean_machine_certificado", "clean-machine-e2e",
@@ -193,6 +212,26 @@ function controleDaLease() {
     : failed(id, src, `invariante enfraquecida: cobertura=${foraDoEscopo}, retomada=${JSON.stringify(v)}`)
 }
 
+/**
+ * QUAIS CRITÉRIOS NASCEM FORA DESTA MÁQUINA.
+ *
+ * Lista FECHADA e curta, e a curadoria é o ponto: um critério declarado externo
+ * deixa de bloquear `local_complete`, então alargar esta lista é alargar o que o
+ * programa seguinte pode começar em cima. Cada um dos três exige um ambiente que
+ * nenhum commit produz — um runner de CI, uma sessão real do Codex, uma máquina
+ * sem GStack instalado.
+ *
+ * O que NÃO entra aqui: qualquer coisa que se resolva escrevendo código. Se dá
+ * para consertar daqui, é local, mesmo que dê trabalho.
+ */
+export const CRITERIOS_EXTERNOS = Object.freeze([
+  "zero_p0_aberto",           // exige sessão real do Codex negando um comando
+  "pacote_cross_os",          // exige run do runtime-compat no runner do GitHub
+  "clean_machine_certificado", // exige máquina/imagem sem GStack instalado
+])
+
+const escopoDoCriterio = (id) => (CRITERIOS_EXTERNOS.includes(id) ? "external" : "local")
+
 /** Artefato exigido que não existe em disco é `unproven`, com o caminho conferido. */
 function criteriosDeArtefato(repoRoot) {
   return ARTEFATOS_DO_EVIDENCE_PACK.map((a) => (existsSync(join(repoRoot, a.path))
@@ -209,23 +248,35 @@ function criteriosDeArtefato(repoRoot) {
  */
 export function prd53EntryGate({ repoRoot = process.cwd(), commit = null, medicoes = null } = {}) {
   const readiness = prd52Readiness(undefined, { repoRoot, commit, medicoes })
+  const entrada = ingerirRelatorios({ cwd: repoRoot, expectedCommit: commit })
   const criterios = [
     ...criteriosDoPrd52(readiness),
     criterioP0Aberto(prd51Readiness()),
     ...criteriosExternos({
-      matriz: construirMatriz({ cwd: repoRoot }),
+      matriz: construirMatriz({ cwd: repoRoot, receipts: entrada.receipts, expectedCommit: commit }),
       hooks: statusDosHooksDoCodex(),
       plano: planoDeCertificacao(),
+      intake: entrada,
     }),
     ...controlesDoPrd52(),
     ...criteriosDeArtefato(repoRoot),
   ]
-  const faltando = criterios.filter((c) => c.state !== "met")
+  const comEscopo = criterios.map((c) => ({ ...c, scope: escopoDoCriterio(c.id) }))
+  const faltando = comEscopo.filter((c) => c.state !== "met")
+  const completion = relatorioDoPrograma({
+    id: "PRD53",
+    localOpen: faltando.filter((c) => c.scope === "local").map((c) => c.id),
+    externalPending: faltando.filter((c) => c.scope === "external").map((c) => c.id),
+  })
   return {
     schemaVersion: PRD53_ENTRY_GATE_SCHEMA,
     entered: faltando.length === 0,
     status: faltando.length === 0 ? "open" : "blocked",
-    criteria: criterios,
+    // S54.4 — o estado do PROGRAMA, que não é a mesma pergunta que `entered`.
+    // `entered` fala da entrada do PRD53; `completion.localComplete` fala do que
+    // ESTE repositório já fechou, e é o que autoriza o PRD54 a começar.
+    completion,
+    criteria: comEscopo,
     missing: faltando,
     // O que fecha cada pendência, já separado por natureza: o que se resolve com
     // código aqui e o que exige o mundo lá fora. Sem essa divisão, uma lista de

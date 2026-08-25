@@ -8,6 +8,8 @@
  */
 import test from "node:test"
 import assert from "node:assert/strict"
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { createHash } from "node:crypto"
@@ -81,16 +83,48 @@ test("arquivo ausente não vira objeto vazio que pareça dado", async () => {
   assert.deepEqual(r.capabilities, [])
 })
 
-test("o readiness REAL do repo é lido e passa pelos portões do §26.2", async () => {
+test("o readiness é lido de FIXTURE própria e passa pelos portões do §26.2", async () => {
+  // ANTES este teste exigia `.gstack/tool-readiness.json` DESTA máquina. O
+  // arquivo é gitignored, então num clone fresco ele não existe e o teste
+  // reprovava o produto por uma ausência que não é do produto — foi a falha 275
+  // do RC1. A invariante que ele quer provar não depende de qual máquina roda:
+  // todo estado consumível é DERIVADO, nunca copiado cru do arquivo.
   const { readinessConsumivel } = await imp("src/tools/readiness-freshness.js")
-  const r = readinessConsumivel(repoRoot, { agoraMs: Date.now() })
-  assert.equal(r.present, true, "o repo tem .gstack/tool-readiness.json")
-  // Não afirmamos QUAL é o estado (depende de quando a suíte roda) — afirmamos
-  // que todo estado consumível é derivado, e nunca copiado cru do arquivo.
-  for (const c of r.capabilities) {
-    assert.ok(typeof c.consumableStatus === "string" && c.consumableStatus.length > 0)
-    assert.equal(c.degraded, c.consumableStatus !== c.storedStatus)
-  }
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-readiness-"))
+  try {
+    mkdirSync(path.join(dir, ".gstack"), { recursive: true })
+    writeFileSync(path.join(dir, ".gstack", "tool-readiness.json"), JSON.stringify({
+      schemaVersion: "gstack.tool-readiness.v1",
+      generatedAt: new Date(Date.now() - 60_000).toISOString(),
+      lastUpdated: new Date(Date.now() - 60_000).toISOString(),
+      staleAfterSeconds: 3600,
+      tools: {
+        graphify: { status: "callable", scope: "project", validatedCommand: "graphify --version", exitCode: 0 },
+        headroom: { status: "callable_not_routed", scope: "project", validatedCommand: "headroom doctor", exitCode: 0 },
+      },
+    }))
+
+    const r = readinessConsumivel(dir, { agoraMs: Date.now() })
+    assert.equal(r.present, true, "a fixture existe — a leitura é do que o teste escreveu")
+    assert.ok(r.capabilities.length > 0)
+    for (const c of r.capabilities) {
+      assert.ok(typeof c.consumableStatus === "string" && c.consumableStatus.length > 0)
+      assert.equal(c.degraded, c.consumableStatus !== c.storedStatus)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("AUSÊNCIA do readiness é estado HONESTO, não falso sucesso", async () => {
+  // O outro lado da mesma moeda: num clone fresco o arquivo não existe, e isso
+  // precisa render `present: false` com lista vazia — nunca um objeto que pareça
+  // dado.
+  const { readinessConsumivel } = await imp("src/tools/readiness-freshness.js")
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-sem-readiness-"))
+  try {
+    const r = readinessConsumivel(dir, { agoraMs: Date.now() })
+    assert.equal(r.present, false)
+    assert.deepEqual(r.capabilities, [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 // ── §26.1: reconciliação executável ────────────────────────────────────────
