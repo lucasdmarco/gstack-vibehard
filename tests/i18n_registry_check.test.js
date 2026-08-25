@@ -111,7 +111,12 @@ test("CRLF: só os fins de linha diferindo NÃO é staleness — e o motivo fica
   const raiz = projeto(t)
   const alvo = path.join(raiz, "registry.json")
   const original = readFileSync(path.join(repoRoot, REG), "utf-8")
-  writeFileSync(alvo, original.replace(/\n/g, "\r\n"))
+  // NORMALIZA ANTES DE CONVERTER. Num checkout Windows o arquivo ja vem com
+  // CRLF, e converter direto produziria CR duplicado -- que nao e 'so os fins
+  // de linha diferindo', e o check corretamente acusaria staleness. O teste
+  // reprovava o produto por um defeito do proprio cenario.
+  const emLf = original.replace(/\r\n/g, "\n")
+  writeFileSync(alvo, emLf.replace(/\n/g, "\r\n"))
 
   const { verificarArquivo } = await gen()
   const r = verificarArquivo({ root: repoRoot, out: alvo })
