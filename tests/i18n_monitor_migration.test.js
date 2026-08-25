@@ -119,7 +119,13 @@ test("o CONTEÚDO da decisão de cli/index.js:304 permanece byte a byte", () => 
 
 test("a âncora de cli/index.js:304 aponta para o arquivo de AGORA", () => {
   const d = decisoesDe("src/cli/index.js")[0]
-  const atual = `sha256:${createHash("sha256").update(readFileSync(path.join(repoRoot, d.file))).digest("hex")}`
+  // A MESMA REGUA DA PRODUCAO. `i18n-js-registry-loader.js` normaliza CRLF->LF
+  // ANTES de hashear (linha 47); este teste hasheava os bytes CRUS do worktree.
+  // Num checkout Windows do CI -- onde `autocrlf` entrega CRLF -- as duas reguas
+  // divergem e a ancora correta e acusada de apontar para um passado que nao
+  // existe. Medido no runner: o arquivo e identico ao blob, e so o teste discorda.
+  const bytes = readFileSync(path.join(repoRoot, d.file), "utf-8").replace(/\r\n/g, "\n")
+  const atual = `sha256:${createHash("sha256").update(bytes, "utf8").digest("hex")}`
   assert.equal(d.expectedFileHash, atual,
     "âncora que não bate com o arquivo é decisão sobre um passado que não existe mais")
 })
