@@ -17,7 +17,7 @@ dependência de Node 22, e declara honestamente o que falta.
 
 | Arquivo GStack | Caminho upstream (no commit auditado) | SHA-256 upstream | Status | Nota |
 |---|---|---|---|---|
-| `shared/color.mjs` | `cli/engine/shared/color.mjs` | `sha256:0cd507353b164949ed821dc22efd124deb4a4608efdb1c5d5ef0bebef9c64aaa` | `unchanged` | Byte-idêntico ao upstream. Puro/sem dependência externa; já roda em Node 18 sem alteração (regex + Math, nenhuma API específica do Node 22). Usado pelas regras de drift de cor/contraste (§4.3 pontos 1 e 4 do PRD49). |
+| `shared/color.mjs` | `cli/engine/shared/color.mjs` | `sha256:01a68231413473f2c1183e12663ccf8aca26a87d067de75fbf3c21e73b751a83` | `unchanged` | Byte-idêntico ao upstream. Puro/sem dependência externa; já roda em Node 18 sem alteração (regex + Math, nenhuma API específica do Node 22). Usado pelas regras de drift de cor/contraste (§4.3 pontos 1 e 4 do PRD49). |
 
 ## Explicitamente NÃO vendorizado ainda (backlog real, por tamanho medido)
 
@@ -52,3 +52,24 @@ GStack sobre o que já existia desde S49.2A.
 Todo novo arquivo copiado precisa de uma entrada nesta tabela ANTES do commit que o adiciona.
 `modified`/`rewritten` exigem uma nota explicando a mudança (nunca só "adaptado"). Revisão de
 drift/atualização/revogação é responsabilidade do PRD46 (pipeline de promoção de skill).
+
+## Cobertura completa e algoritmo do hash
+
+| Arquivo | Tipo | `sourceHash` |
+|---|---|---|
+| `LICENSE` | `text` | `sha256:02bb8c3b4e70190e3986c0404ad2fd8d639b4f534252d82379cc1b502b6d1812` |
+| `NOTICE` | `text` | `sha256:4de951f9ecb64796fc2f8acf65ddce3e2d1dafbd791a0fccd3155061e57ad981` |
+| `shared/color.mjs` | `text` | `sha256:01a68231413473f2c1183e12663ccf8aca26a87d067de75fbf3c21e73b751a83` |
+
+`sourceHash` usa `sha256` na versão `gstack.vendor-hash.v1`: bytes canonizados antes
+de hashear — UTF-8, **sem BOM**, EOL **LF**. O mesmo valor em qualquer SO, com
+qualquer `core.autocrlf`. **Binário não é canonizado**, e por isso o tipo é
+DECLARADO, nunca inferido da extensão.
+
+`packageHash` é outra identidade e não mora aqui: são os bytes extraídos do
+tarball, crus. `sourceHash` responde "é o mesmo arquivo do upstream?";
+`packageHash` responde "foi isto que saiu na caixa?".
+
+O valor anterior era o hash do checkout Windows (CRLF) e divergia no Linux (LF)
+sem ninguém ter tocado no arquivo — âncora que media a configuração do git em vez
+do conteúdo. Ver `src/skills/vendor-provenance.js`.

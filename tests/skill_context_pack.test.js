@@ -2,13 +2,21 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { mkdtemp, rm } from "node:fs/promises"
-import { existsSync } from "node:fs"
+import { existsSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { pathToFileURL } from "node:url"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
 const imp = (rel) => import(`${pathToFileURL(path.join(repoRoot, rel))}?t=${Date.now()}`)
-const mk = (p) => mkdtemp(path.join(tmpdir(), p))
+/**
+ * Diretorio temporario com o caminho REAL.
+ *
+ * No macOS `os.tmpdir()` devolve `/var/folders/...`, que e SYMLINK para
+ * `/private/var/folders/...`. O produto resolve o caminho real ao escrever, e um
+ * `startsWith` contra o caminho do symlink falha -- o arquivo esta no lugar
+ * certo e a assercao diz que nao. Resolver aqui e no-op no Windows e no Linux.
+ */
+const mk = async (p) => realpathSync(await mkdtemp(path.join(tmpdir(), p)))
 
 async function approvedLock(originalContent = "conteúdo aprovado") {
   const { buildSourceLock } = await imp("src/skills/source-lock.js")

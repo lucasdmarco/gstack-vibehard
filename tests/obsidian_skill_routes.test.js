@@ -110,12 +110,14 @@ test("PROVENANCE REAL: todo arquivo vendorizado bate com o hash em upstream-map.
     }
     return out
   }
-  const { hashContent } = await imp("src/skills/source-lock.js")
+  // CANONICO, nao os bytes do worktree (RC2, item 3). `hashContent` sobre a
+  // string lida do disco devolve o hash do CHECKOUT: CRLF no Windows, LF no
+  // Linux. O mapa passou a citar `sourceHash`, que e o mesmo nos dois.
+  const { sourceHash } = await imp("src/skills/vendor-provenance.js")
   const files = walk(path.join(vendorRoot, "skills"))
   assert.ok(files.length >= 9, "pelo menos 9 arquivos .md vendorizados")
   for (const f of files) {
-    const content = readFileSync(f, "utf-8")
-    const hash = hashContent(content).replace("sha256:", "")
+    const hash = sourceHash(readFileSync(f), "text").replace("sha256:", "")
     assert.match(map, new RegExp(hash), `${f} deve estar citado em upstream-map.md com seu hash real`)
   }
 })

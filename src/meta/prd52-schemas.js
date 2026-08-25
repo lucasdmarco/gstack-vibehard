@@ -218,7 +218,12 @@ export function celulaNaoExecutada({ os, arch, nodeVersion }) {
 }
 
 const REGRAS_DA_CELULA = Object.freeze([
-  ...camposObrigatorios(SUPPORT_CELL_FIELDS),
+  // OS QUATRO RECIBOS SÃO ANULÁVEIS, e a declaração é o ponto: `not_run` é um
+  // estado válido, e uma célula que nunca rodou não tem recibo para mostrar.
+  // Isso NÃO afrouxa o verde — a regra logo abaixo exige os quatro para `pass`,
+  // e é lá que a ausência vira reprovação. `null` aqui significa "não executada";
+  // em `pass` significaria "verde sem prova", e por isso continua barrado.
+  ...camposObrigatorios(SUPPORT_CELL_FIELDS, { anulaveis: RECIBOS_DE_PASS }),
   doVocabulario("verdict", SUPPORT_VERDICTS),
   // `pass` EXIGE os quatro recibos: uma célula verde sem hash do pacote e sem
   // recibo de instalação, runtime e uninstall afirma quatro coisas e prova
