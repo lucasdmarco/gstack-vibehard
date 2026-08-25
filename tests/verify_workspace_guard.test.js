@@ -70,6 +70,15 @@ test("árvore mudando DURANTE o run derruba o veredito para `inconclusive`", asy
       return { status: 0, stdout: "", stderr: "" }
     }
     const r = await verifyCommand(["--json"], { cwd, exec: () => "abc1234\n", stepExec, runId: "ws2" })
+    // DIAGNOSTICO ANTES DO VEREDITO. No macOS este teste reprovava com
+    // `ready_with_warnings` e a mensagem so dizia o status -- que nao distingue
+    // "o snapshot nao foi possivel" de "o snapshot nao viu a mudanca". Sao
+    // causas opostas: uma e o git recusando o diretorio, a outra e o `git status`
+    // nao listando o intruso. A assercao abaixo nomeia qual das duas foi.
+    assert.equal(r.workspace.verified, true,
+      `precondicao: o snapshot precisa ter sido possivel — kind=${r.workspace.kind} detail=${r.workspace.detail} sourceCommit=${r.workspace.sourceCommit}`)
+    assert.equal(r.workspace.changed, true,
+      `o snapshot foi possivel mas NAO viu a mudanca — observedPaths=${r.workspace.observedPaths} changedPaths=${JSON.stringify(r.workspace.changedPaths)}`)
 
     assert.equal(r.status, "inconclusive")
     assert.match(r.inconclusiveReason, /workspace_changed/)
@@ -112,6 +121,15 @@ test("`inconclusive` NÃO é `blocked` — os gates não reprovaram", async () =
       return { status: 0, stdout: "", stderr: "" }
     }
     const r = await verifyCommand(["--json"], { cwd, exec: () => "abc1234\n", stepExec, runId: "ws4" })
+    // DIAGNOSTICO ANTES DO VEREDITO. No macOS este teste reprovava com
+    // `ready_with_warnings` e a mensagem so dizia o status -- que nao distingue
+    // "o snapshot nao foi possivel" de "o snapshot nao viu a mudanca". Sao
+    // causas opostas: uma e o git recusando o diretorio, a outra e o `git status`
+    // nao listando o intruso. A assercao abaixo nomeia qual das duas foi.
+    assert.equal(r.workspace.verified, true,
+      `precondicao: o snapshot precisa ter sido possivel — kind=${r.workspace.kind} detail=${r.workspace.detail} sourceCommit=${r.workspace.sourceCommit}`)
+    assert.equal(r.workspace.changed, true,
+      `o snapshot foi possivel mas NAO viu a mudanca — observedPaths=${r.workspace.observedPaths} changedPaths=${JSON.stringify(r.workspace.changedPaths)}`)
     assert.equal(r.status, "inconclusive")
     assert.notEqual(r.status, "blocked")
     assert.ok(r.inconclusiveReason, "o motivo precisa viajar junto, senão o status é mudo")
