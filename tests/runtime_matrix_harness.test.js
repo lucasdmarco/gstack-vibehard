@@ -758,3 +758,107 @@ test("os steps que usam `$DIST`/`$RELATORIO` DECLARAM as variáveis localmente",
     }
   }
 })
+
+/**
+ * CHAVE DUPLICADA NUM WORKFLOW — o defeito que o YAML tolerante esconde.
+ *
+ * O `test.yml` foi para o GitHub com DOIS blocos `with:` no mesmo step:
+ *
+ *     - uses: actions/checkout@v4
+ *       with:
+ *         fetch-depth: 0
+ *       with:
+ *         fetch-depth: 0
+ *
+ * O `yaml.safe_load` do Python aceita e sobrescreve em silêncio, então a
+ * validação local passou. O GitHub recusou, e a run saiu `failure` com **zero
+ * jobs** — o mesmo desfecho do 422: nada roda, não há log para ler, e o erro só
+ * aparece depois do push.
+ *
+ * Um parser tolerante não serve para validar workflow. Este teste não usa
+ * parser: compara IRMÃOS diretos, que é onde a duplicata acontece.
+ */
+
+/** A chave YAML desta linha, ou `null` se a linha nao declara chave. */
+function chaveDaLinha(linha) {
+  const m = /^(\s*)(-\s+)?([A-Za-z_][\w-]*):(\s|$)/.exec(linha)
+  if (!m) return null
+  const listaPrefixo = m[2] ? m[2].length : 0
+  return { nome: m[3], indent: m[1].length + listaPrefixo, abreItem: Boolean(m[2]) }
+}
+
+/**
+ * Fecha os blocos mais fundos que a chave atual.
+ *
+ * AS CHAVES DO `for` NAO SAO DECORATIVAS. Sem elas isto era um dangling-else: o
+ * `else` casava com o `if` INTERNO, e no caminho sem `- ` nada era fechado --
+ * entao `branches:` sob `push:` e sob `pull_request:` virava "duplicata". A
+ * regua acusava workflow correto, que e a pior falha possivel numa regua.
+ */
+function fecharBlocos(pilha, chave) {
+  const ate = chave.abreItem ? chave.indent - 1 : chave.indent
+  for (const k of [...pilha.keys()]) {
+    if (k > ate) pilha.delete(k)
+  }
+}
+
+/** Duplicatas entre chaves IRMAS (mesma indentacao, mesmo bloco). */
+function chavesDuplicadas(texto) {
+  const achados = []
+  const pilha = new Map()
+  for (const [n, linha] of texto.split("\n").entries()) {
+    const chave = chaveDaLinha(linha)
+    if (!chave) continue
+    fecharBlocos(pilha, chave)
+    if (!pilha.has(chave.indent)) pilha.set(chave.indent, new Set())
+    const irmas = pilha.get(chave.indent)
+    if (irmas.has(chave.nome)) {
+      achados.push(`linha ${n + 1}: \`${chave.nome}\` repetida entre irmãs`)
+    }
+    irmas.add(chave.nome)
+  }
+  return achados
+}
+
+test("a busca por chave duplicada ACHA uma duplicata de verdade", () => {
+  // Controle da própria régua: sem ele, "nenhuma duplicata" poderia significar
+  // que a função nunca acha nada.
+  const comDuplicata = [
+    "jobs:",
+    "  test:",
+    "    steps:",
+    "      - uses: actions/checkout@v4",
+    "        with:",
+    "          fetch-depth: 0",
+    "        with:",
+    "          fetch-depth: 0",
+  ].join("\n")
+  const achados = chavesDuplicadas(comDuplicata)
+  assert.equal(achados.length, 1, `esperava 1 duplicata, vi ${JSON.stringify(achados)}`)
+  assert.match(achados[0], /`with` repetida/)
+})
+
+test("chaves iguais em STEPS DIFERENTES não são duplicata", () => {
+  // O par negativo: `with:` aparece em quase todo step, e acusá-lo aí seria uma
+  // régua que reprova workflow correto.
+  const normal = [
+    "    steps:",
+    "      - uses: actions/checkout@v4",
+    "        with:",
+    "          fetch-depth: 0",
+    "      - uses: actions/setup-node@v4",
+    "        with:",
+    "          node-version: 22",
+  ].join("\n")
+  assert.deepEqual(chavesDuplicadas(normal), [])
+})
+
+test("nenhum workflow do repositório tem chave duplicada entre irmãs", () => {
+  const dir = path.join(repoRoot, ".github", "workflows")
+  const arquivos = readdirSync(dir).filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"))
+  assert.ok(arquivos.length >= 2, "o repositório precisa ter workflows para conferir")
+  for (const f of arquivos) {
+    const achados = chavesDuplicadas(readFileSync(path.join(dir, f), "utf-8"))
+    assert.deepEqual(achados, [], `${f}: ${achados.join("; ")}`)
+  }
+})
