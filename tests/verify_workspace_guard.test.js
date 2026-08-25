@@ -11,7 +11,7 @@ const repoRoot = path.resolve(import.meta.dirname, "..")
 const mod = path.join(repoRoot, "src", "commands", "verify.js")
 const imp = () => import(`${pathToFileURL(mod)}?t=${Date.now()}`)
 
-const git = (args, cwd) => execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"], encoding: "utf-8" })
+const git = (args, cwd) => execFileSync("git", args, { cwd, env: AMBIENTE_LIMPO(), stdio: ["ignore", "pipe", "pipe"], encoding: "utf-8" })
 
 /**
  * PRD54 §2.2 (S54.3) — o guard de workspace LIGADO no `verify`.
@@ -23,6 +23,48 @@ const git = (args, cwd) => execFileSync("git", args, { cwd, stdio: ["ignore", "p
  * de `construirMatriz`.
  */
 
+/**
+ * O AMBIENTE DE GIT, LIMPO.
+ *
+ * `GIT_DIR`, `GIT_WORK_TREE` e `GIT_INDEX_FILE` no ambiente redirecionam TODO
+ * comando git para outro repositorio. Medido nesta sessao, por acidente: rodando
+ * este arquivo com `GIT_DIR` apontando para o repositorio real, o `git add -A` da
+ * fixture reescreveu o INDICE do repositorio real e o `git commit` criou um
+ * commit de verdade sobre o HEAD. Foi recuperavel (`git reset --mixed`), mas a
+ * fixture nao pode depender de o ambiente estar limpo -- ela precisa limpa-lo.
+ */
+const AMBIENTE_LIMPO = () => {
+  const env = { ...process.env }
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) delete env[k]
+  return env
+}
+
+/**
+ * O `package.json` que faz ALGUM step despachar.
+ *
+ * ═══ A CAUSA RAIZ DAS FALHAS DO macOS ═══
+ *
+ * `stepExec` so e invocado por um step que EXECUTA. Sem `package.json` e sem
+ * script, `deps`/`lint`/`typecheck`/`test`/`build` saem todos `not_applicable`, e
+ * os unicos que sobram sao `qg-l1`/`qg-l2` -- que dependem de haver um hook de QG
+ * no HOME DA MAQUINA (`findQgHook(home)`).
+ *
+ * Nesta maquina existe `~/.codex/hooks/qg.py`, entao o step rodava, o `stepExec`
+ * escrevia o intruso e o teste passava. No runner do macOS nao ha hook nenhum:
+ * nenhum step despachava, o intruso NUNCA era escrito, e o snapshot corretamente
+ * nao via mudanca -- o veredito saia `ready_with_warnings` e o teste acusava o
+ * produto de um defeito que era da fixture.
+ *
+ * Diagnosticado pela instrumentacao do commit anterior, que imprimiu
+ * `observedPaths=0 changedPaths=[]`: snapshot possivel, arvore de fato limpa.
+ */
+const PACOTE_COM_LINT = JSON.stringify({
+  name: "fixture-workspace-guard",
+  version: "1.0.0",
+  private: true,
+  scripts: { lint: "node --version" },
+}, null, 2)
+
 function projeto({ comGit = true } = {}) {
   // Caminho REAL: no macOS `tmpdir()` e `/var/folders/...`, symlink para
   // `/private/var/folders/...`, e o git resolve o toplevel para o real. Comparar
@@ -31,6 +73,9 @@ function projeto({ comGit = true } = {}) {
   // `inconclusive`.
   const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), "gstack-wsg-")))
   writeFileSync(path.join(cwd, "AGENTS.md"), "# Regras do projeto\n")
+  // Sem isto NENHUM step despacha e o `stepExec` nunca e chamado: `deps` e
+  // `lint` so existem quando ha `package.json` com script.
+  writeFileSync(path.join(cwd, "package.json"), PACOTE_COM_LINT)
   if (!comGit) return cwd
   git(["init", "-q"], cwd)
   git(["config", "user.email", "t@t.t"], cwd)
