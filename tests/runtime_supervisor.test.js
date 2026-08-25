@@ -4,6 +4,31 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import { MARCA_DO_SUPERVISOR } from "../src/runtime/signal-authorization.js"
+
+/**
+ * Um registro COMPLETO, do jeito que o supervisor grava desde a Fase 1 do RC2.
+ *
+ * A porta `autorizacaoDeSinal` cobra prova de propriedade antes de QUALQUER
+ * sinal: `spawnedBy`, `runId`, `pgid` (POSIX: o filho e `detached`, logo lider
+ * do proprio grupo), `startedAt` e `command`. Registro parcial nao e autorizado
+ * -- e essa recusa e o comportamento novo, nao um detalhe de fixture.
+ */
+const RUN_ID_DO_TESTE = "test-run-0001"
+const svcProvado = (name, pid, extra = {}) => ({
+  name, pid, pgid: pid,
+  startedAt: new Date(Date.now() - 30_000).toISOString(),
+  command: "node servidor.js",
+  runId: RUN_ID_DO_TESTE,
+  spawnedBy: MARCA_DO_SUPERVISOR,
+  ...extra,
+})
+/** O contexto minimo que a porta exige: runId esperado e identidade observada. */
+const ctxProvado = (extra = {}) => ({
+  runId: RUN_ID_DO_TESTE,
+  getAgeSec: () => 30,
+  ...extra,
+})
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
 const supMod = path.join(repoRoot, "src", "runtime", "supervisor.js")
@@ -82,8 +107,8 @@ test("stopAll: mata cada pid; lida com no-pid e processo já encerrado", async (
   // responde "vivo" e o status vira `still_alive`. O teste media a tabela de
   // processos do runner, nao o supervisor. No Windows passava por acidente --
   // aqueles PIDs nao existem la.
-  const r = stopAll([{ name: "web", pid: 123 }, { name: "x", pid: null }, { name: "gone", pid: 999 }],
-    { exec, platform: "win32", force: true, isAlive: () => false })
+  const r = stopAll([svcProvado("web", 123), { name: "x", pid: null }, svcProvado("gone", 999)],
+    { exec, platform: "win32", force: true, isAlive: () => false, runId: RUN_ID_DO_TESTE, getAgeSec: () => 30 })
   assert.equal(r[0].status, "stopped")
   assert.equal(r[1].status, "no_pid")
   assert.equal(r[2].status, "already_gone")
@@ -99,7 +124,7 @@ test("stopAll: POSIX sem exec usa process.kill(-pid) (grupo), não o binário", 
   // PRD51 S51.1: a probe de liveness decide o status. Em produção `process.kill(pid,0)`
   // lança ESRCH se o processo morreu; aqui o `isAlive` injetado reflete que ambos
   // morreram após o kill (caso feliz) — o mock de `kill` não modela liveness.
-  const r = stopAll([{ name: "web", pid: 5760 }, { name: "gone", pid: 999 }], { kill, platform: "linux", isAlive: () => false })
+  const r = stopAll([svcProvado("web", 5760), svcProvado("gone", 999)], { kill, platform: "linux", isAlive: () => false, runId: RUN_ID_DO_TESTE, getAgeSec: () => 30 })
   assert.equal(r[0].status, "stopped")
   assert.equal(r[1].status, "already_gone", "grupo inexistente vira already_gone (probe: morto)")
   assert.deepEqual(calls, ["-5760/SIGTERM"], "mata o GRUPO (-pid), nunca o binário kill")
@@ -214,9 +239,9 @@ test("isProcessOurs + stopAll: pid reusado (idade divergente) é PULADO, não mo
 
   const killed = []
   const r = stopAll(
-    [{ name: "web", pid: 100, startedAt: "2026-06-25T12:00:00Z" }, { name: "old", pid: 200, startedAt: "2026-06-25T12:00:00Z" }],
+    [svcProvado("web", 100, { startedAt: "2026-06-25T12:00:00Z" }), svcProvado("old", 200, { startedAt: "2026-06-25T12:00:00Z" })],
     {
-      kill: (pid) => killed.push(pid), platform: "linux",
+      kill: (pid) => killed.push(pid), platform: "linux", runId: RUN_ID_DO_TESTE,
       getAgeSec: (pid) => (pid === 200 ? 99999 : 10), // pid 200 = foreign
       // now padrão; tolera diferença real — o teste usa idade absurda p/ 200
     },

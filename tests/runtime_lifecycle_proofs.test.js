@@ -8,6 +8,7 @@ import path from "node:path"
 import { cleanupTmp } from "./helpers/tmp.js"
 import { stopAllPhased } from "../src/runtime/supervisor.js"
 import { isPortFree } from "../src/runtime/ports.js"
+import { MARCA_DO_SUPERVISOR } from "../src/runtime/signal-authorization.js"
 
 /**
  * PRD54 §2.1 (S54.2) — provas 3, 4 e 8, contra PROCESSO REAL.
@@ -145,8 +146,22 @@ const atrasoAteRemover = (dir) => atrasoAte(() => {
   try { rmSync(dir, { recursive: true, force: false }); return true } catch { return false }
 })
 
-/** Para de verdade, pela escada do produto. */
-const pararPelaEscada = (pid) => stopAllPhased([{ name: "web", pid }], { exec: execReal, forceTimeoutMs: 8000 })
+/**
+ * Para de verdade, pela escada do produto.
+ *
+ * O registro carrega a PROVA DE PROPRIEDADE porque este arquivo cria o processo:
+ * ele e o dono, e declara isso do mesmo jeito que o supervisor declara ao
+ * spawnar. Registro sem prova e recusado antes de qualquer sinal (RC2 Fase 1) --
+ * e essa recusa e o comportamento correto, nao um obstaculo do teste.
+ */
+const RUN_ID_DAS_PROVAS = "prova-lifecycle"
+const pararPelaEscada = (pid, nascidoEm = new Date().toISOString()) => stopAllPhased(
+  [{
+    name: "web", pid, pgid: pid, startedAt: nascidoEm, command: "node servidor.js",
+    runId: RUN_ID_DAS_PROVAS, spawnedBy: MARCA_DO_SUPERVISOR,
+  }],
+  { exec: execReal, forceTimeoutMs: 8000, runId: RUN_ID_DAS_PROVAS },
+)
 
 // ── A precondição: o serviço realmente segura o que a prova vai cobrar ──────
 

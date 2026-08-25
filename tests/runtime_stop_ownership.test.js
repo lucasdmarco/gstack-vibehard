@@ -2,6 +2,19 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { pathToFileURL } from "node:url"
 import path from "node:path"
+import { MARCA_DO_SUPERVISOR } from "../src/runtime/signal-authorization.js"
+
+/**
+ * Registro COMPLETO, com a prova de propriedade que a Fase 1 do RC2 passou a
+ * exigir antes de qualquer sinal. Registro parcial e recusado ANTES da
+ * verificacao de idade -- e essa recusa e o comportamento novo.
+ */
+const RUN_ID_DO_TESTE = "test-run-own"
+const provado = (extra) => ({
+  pgid: extra.pid, command: "node servidor.js", runId: RUN_ID_DO_TESTE,
+  spawnedBy: MARCA_DO_SUPERVISOR, ...extra,
+})
+const OPTS_PROVADAS = { runId: RUN_ID_DO_TESTE }
 
 // PRD45 S45.1 — supervisor seguro e ownership de processo.
 //   P0.2: `stop` convertia QUALQUER erro de kill em `already-gone` (perdia access_denied /
@@ -52,9 +65,9 @@ test("P0.2: erro de kill é TIPADO (não vira 'already-gone' cego)", async () =>
   const { stopAll } = await imp()
   const eperm = () => { throw Object.assign(new Error("operation not permitted"), { code: "EPERM" }) }
   const esrch = () => { throw Object.assign(new Error("no such process"), { code: "ESRCH" }) }
-  const r = stopAll([{ name: "denied", pid: 100, startedAt: "2026-06-25T12:00:00Z" }], { kill: eperm, platform: "linux", getAgeSec: () => 10, now: Date.parse("2026-06-25T12:00:10Z") })
+  const r = stopAll([provado({ name: "denied", pid: 100, startedAt: "2026-06-25T12:00:00Z" })], { ...OPTS_PROVADAS, kill: eperm, platform: "linux", getAgeSec: () => 10, now: Date.parse("2026-06-25T12:00:10Z") })
   assert.equal(r[0].status, "access_denied", "EPERM = acesso negado, NÃO 'already-gone'")
-  const g = stopAll([{ name: "gone", pid: 101, startedAt: "2026-06-25T12:00:00Z" }], { kill: esrch, platform: "linux", getAgeSec: () => 10, now: Date.parse("2026-06-25T12:00:10Z") })
+  const g = stopAll([provado({ name: "gone", pid: 101, startedAt: "2026-06-25T12:00:00Z" })], { ...OPTS_PROVADAS, kill: esrch, platform: "linux", getAgeSec: () => 10, now: Date.parse("2026-06-25T12:00:10Z") })
   assert.equal(g[0].status, "already_gone", "ESRCH = de fato sumiu (com underscore, status tipado)")
 })
 
@@ -62,8 +75,8 @@ test("P1.1: pid não-verificável é PULADO como skipped_unverified, não morto"
   const { stopAll } = await imp()
   const killed = []
   const r = stopAll(
-    [{ name: "tampered", pid: 100 }, { name: "ok", pid: 200, startedAt: "2026-06-25T12:00:00Z" }],
-    { kill: (pid) => killed.push(pid), platform: "linux", getAgeSec: () => 10, now: Date.parse("2026-06-25T12:00:10Z") },
+    [provado({ name: "tampered", pid: 100 }), provado({ name: "ok", pid: 200, startedAt: "2026-06-25T12:00:00Z" })],
+    { ...OPTS_PROVADAS, kill: (pid) => killed.push(pid), platform: "linux", getAgeSec: () => 10, now: Date.parse("2026-06-25T12:00:10Z") },
   )
   assert.equal(r.find((x) => x.name === "tampered").status, "skipped_unverified", "sem baseline = fail-closed")
   // POSIX mata o GRUPO: kill(-pid). Nem 100 nem -100 podem aparecer.
@@ -75,8 +88,8 @@ test("P1.1: pid reusado (idade divergente) segue pulado", async () => {
   const { stopAll } = await imp()
   const killed = []
   const r = stopAll(
-    [{ name: "reused", pid: 200, startedAt: "2026-06-25T12:00:00Z" }],
-    { kill: (pid) => killed.push(pid), platform: "linux", getAgeSec: () => 99999, now: Date.parse("2026-06-25T12:00:10Z") },
+    [provado({ name: "reused", pid: 200, startedAt: "2026-06-25T12:00:00Z" })],
+    { ...OPTS_PROVADAS, kill: (pid) => killed.push(pid), platform: "linux", getAgeSec: () => 99999, now: Date.parse("2026-06-25T12:00:10Z") },
   )
   assert.equal(r[0].status, "skipped_foreign", "idade absurda = pid reusado")
   assert.ok(!killed.includes(200) && !killed.includes(-200), "não mata reusado (nem grupo)")

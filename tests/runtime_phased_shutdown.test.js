@@ -6,6 +6,31 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { cleanupTmp } from "./helpers/tmp.js"
 import { stopAllPhased, suportaGracioso, killTreeCommand } from "../src/runtime/supervisor.js"
+import { MARCA_DO_SUPERVISOR } from "../src/runtime/signal-authorization.js"
+
+/**
+ * Um registro COMPLETO, do jeito que o supervisor grava desde a Fase 1 do RC2.
+ *
+ * A porta `autorizacaoDeSinal` cobra prova de propriedade antes de QUALQUER
+ * sinal: `spawnedBy`, `runId`, `pgid` (POSIX: o filho e `detached`, logo lider
+ * do proprio grupo), `startedAt` e `command`. Registro parcial nao e autorizado
+ * -- e essa recusa e o comportamento novo, nao um detalhe de fixture.
+ */
+const RUN_ID_DO_TESTE = "test-run-0001"
+const svcProvado = (name, pid, extra = {}) => ({
+  name, pid, pgid: pid,
+  startedAt: new Date(Date.now() - 30_000).toISOString(),
+  command: "node servidor.js",
+  runId: RUN_ID_DO_TESTE,
+  spawnedBy: MARCA_DO_SUPERVISOR,
+  ...extra,
+})
+/** O contexto minimo que a porta exige: runId esperado e identidade observada. */
+const ctxProvado = (extra = {}) => ({
+  runId: RUN_ID_DO_TESTE,
+  getAgeSec: () => 30,
+  ...extra,
+})
 
 /**
  * PRD54 §2.1 (S54.1) — provas 1 e 2: shutdown gracioso BOUNDED e encerramento da
@@ -73,7 +98,8 @@ test("POSIX: pede primeiro, e quem não atende no prazo é forçado", async () =
   const mortos = new Set()
   const chamadas = []
   const exec = (file, args) => { chamadas.push([file, ...args].join(" ")); execQueSóCedeÀForça(mortos)(file, args) }
-  const r = await stopAllPhased([{ name: "web", pid: 111 }], {
+  const r = await stopAllPhased([svcProvado("web", 111)], {
+    runId: RUN_ID_DO_TESTE, getAgeSec: () => 30,
     exec, platform: "linux",
     isAlive: (pid) => !mortos.has(pid),
     sleep: async () => {}, gracePeriodMs: 10, forceTimeoutMs: 10,
@@ -88,7 +114,8 @@ test("POSIX: pede primeiro, e quem não atende no prazo é forçado", async () =
 test("POSIX: quem atende o pedido NÃO chega a ser forçado", async () => {
   const chamadas = []
   const exec = (file, args) => chamadas.push([file, ...args].join(" "))
-  const r = await stopAllPhased([{ name: "web", pid: 222 }], {
+  const r = await stopAllPhased([svcProvado("web", 222)], {
+    runId: RUN_ID_DO_TESTE, getAgeSec: () => 30,
     exec, platform: "linux",
     isAlive: () => false, // atendeu o SIGTERM
     sleep: async () => {}, gracePeriodMs: 10,
@@ -108,7 +135,8 @@ test("a fase forçada só alcança quem sobreviveu ao pedido", async () => {
   const mortos = new Set([333])
   const chamadas = []
   const exec = (file, args) => { chamadas.push([file, ...args].join(" ")); execQueSóCedeÀForça(mortos)(file, args) }
-  await stopAllPhased([{ name: "a", pid: 333 }, { name: "b", pid: 444 }], {
+  await stopAllPhased([svcProvado("a", 333), svcProvado("b", 444)], {
+    runId: RUN_ID_DO_TESTE, getAgeSec: () => 30,
     exec, platform: "linux",
     isAlive: (pid) => !mortos.has(pid),
     sleep: async () => {}, gracePeriodMs: 10, forceTimeoutMs: 10,
@@ -120,7 +148,8 @@ test("a fase forçada só alcança quem sobreviveu ao pedido", async () => {
 
 test("cada serviço aparece UMA vez — a linha forçada substitui a graciosa", async () => {
   const mortos = new Set()
-  const r = await stopAllPhased([{ name: "web", pid: 555 }], {
+  const r = await stopAllPhased([svcProvado("web", 555)], {
+    runId: RUN_ID_DO_TESTE, getAgeSec: () => 30,
     exec: execQueSóCedeÀForça(mortos), platform: "linux",
     isAlive: (pid) => !mortos.has(pid),
     sleep: async () => {}, gracePeriodMs: 10, forceTimeoutMs: 10,
@@ -130,7 +159,8 @@ test("cada serviço aparece UMA vez — a linha forçada substitui a graciosa", 
 })
 
 test("quem sobrevive às DUAS fases volta como stillAlive — nunca `stopped` otimista", async () => {
-  const r = await stopAllPhased([{ name: "web", pid: 666 }], {
+  const r = await stopAllPhased([svcProvado("web", 666)], {
+    runId: RUN_ID_DO_TESTE, getAgeSec: () => 30,
     exec: () => {}, platform: "linux",
     isAlive: () => true,
     sleep: async () => {}, gracePeriodMs: 10, forceTimeoutMs: 10,
@@ -143,7 +173,8 @@ test("quem sobrevive às DUAS fases volta como stillAlive — nunca `stopped` ot
 
 test("Windows: sem fase graciosa, e a linha NOMEIA a ausência", async () => {
   const chamadas = []
-  const r = await stopAllPhased([{ name: "web", pid: 777 }], {
+  const r = await stopAllPhased([svcProvado("web", 777)], {
+    runId: RUN_ID_DO_TESTE, getAgeSec: () => 30,
     exec: (file, args) => chamadas.push([file, ...args].join(" ")),
     platform: "win32",
     isAlive: () => false,
@@ -201,7 +232,8 @@ test("REAL (Windows): a fase forçada encerra o que o gentil não encerrou", { s
     pid = servicoVivo(dir)
     assert.ok(vivo(pid))
 
-    const r = await stopAllPhased([{ name: "svc", pid }], {
+    const r = await stopAllPhased([svcProvado("svc", pid, { startedAt: new Date().toISOString() })], {
+      runId: RUN_ID_DO_TESTE, getAgeSec: () => 0,
       exec: (file, args) => execFileSync(file, args, { stdio: ["ignore", "ignore", "pipe"], encoding: "utf-8" }),
       forceTimeoutMs: 8000,
     })

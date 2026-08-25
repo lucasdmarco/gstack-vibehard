@@ -3,6 +3,7 @@ import { join, resolve, relative, isAbsolute } from "path"
 import { allocatePort } from "./ports.js"
 import { stripBom } from "../util/json.js"
 import { ensureRoutedChildEnv } from "../tools/headroom-policy.js"
+import { autorizacaoDeSinal, identidadeObservada } from "./signal-authorization.js"
 
 /**
  * Supervisor de runtime (PRD 12 PR4): consome o Runtime Manifest V2 e sobe/derruba
@@ -51,7 +52,11 @@ export function safeBaseEnv(source = {}) {
 }
 
 /** Whitelist de campos do state file — env/segredo NUNCA são gravados em disco. */
-const STATE_KEYS = Object.freeze(["name", "pid", "ppid", "port", "status", "url", "log", "startedAt", "command", "detail"])
+// RC2 Fase 1: `runId`, `pgid` e `spawnedBy` entram no registro porque a
+// autorizacao de sinal os COBRA. Sem eles o registro nao prova de quem e o
+// processo, e a porta recusa -- que e o comportamento correto para estado
+// legado, e o motivo de eles aparecerem aqui e nao so no spawn.
+const STATE_KEYS = Object.freeze(["name", "pid", "ppid", "pgid", "port", "status", "url", "log", "startedAt", "command", "detail", "runId", "spawnedBy"])
 export function pickState(obj = {}) {
   const out = {}
   for (const k of STATE_KEYS) if (obj[k] !== undefined) out[k] = obj[k]
@@ -309,8 +314,52 @@ function semPid(svc) {
 // Encerra UM serviço. Idempotente. Não-verificável (fail-closed) e reusado são PULADOS.
 function stopService(svc, ctx) {
   if (!svc || !svc.pid) return semPid(svc)
+  // RC2 Fase 1: NENHUM sinal sai sem autorizacao. A porta prova que o alvo e o
+  // processo que ESTE supervisor criou, nesta execucao, e que ele ainda e o
+  // mesmo -- ver `signal-authorization.js` para o que cada recusa impede.
+  //
+  // Processo nao comprovado e DETECTADO e REPORTADO, nunca morto: um orfao que
+  // sobrevive e um problema visivel; um processo alheio morto e dano invisivel.
+  const permissao = autorizacaoDeSinal(svc, {
+    runId: ctx.runId,
+    platform: ctx.platform,
+    selfPid: ctx.selfPid,
+    identidade: ctx.identidade ? ctx.identidade(svc) : identidadeDoContexto(svc, ctx),
+  })
+  if (!permissao.authorized) {
+    return { name: svcName(svc), status: statusDaRecusa(permissao.rule), pid: svc.pid, rule: permissao.rule, detail: permissao.reason }
+  }
   const own = ownershipFor(svc, ctx)
   return skipRow(svc, own) || attemptKill(svc, ctx, own)
+}
+
+/**
+ * O STATUS PUBLICO de cada recusa.
+ *
+ * A porta nova subsume o que `ownershipVerdict` ja decidia sobre idade, e trocar
+ * o status por um generico apagaria a distincao que consumidores ja liam:
+ * `skipped_foreign` (o processo vivo e de outro) e `skipped_unverified` (ninguem
+ * observou) sao diagnosticos diferentes e pedem acoes diferentes.
+ * `skipped_unproven` fica para o que e novo: registro que nao prova propriedade.
+ */
+const STATUS_DA_RECUSA = Object.freeze({
+  identidade_nao_confere: "skipped_foreign",
+  identidade_nao_observada: "skipped_unverified",
+  sem_baseline: "skipped_unverified",
+})
+
+const statusDaRecusa = (regra) => STATUS_DA_RECUSA[regra] || "skipped_unproven"
+
+/**
+ * A identidade observada, derivada do `getAgeSec` que o supervisor ja injetava.
+ *
+ * Sem `getAgeSec` nao ha observacao, e a porta recusa -- e essa recusa e o
+ * ponto: antes, `ownershipFor` devolvia `ours: true, reason: "no_age_probe"`
+ * quando ninguem observava, e o sinal saia mesmo assim.
+ */
+function identidadeDoContexto(svc, ctx) {
+  if (!ctx.getAgeSec) return null
+  return identidadeObservada(svc, { idadeSegundos: ctx.getAgeSec(svc.pid), agoraMs: ctx.now || Date.now() })
 }
 export function stopAll(state, opts = {}) {
   const kill = opts.kill || ((pid, sig) => process.kill(pid, sig))
@@ -324,6 +373,12 @@ export function stopAll(state, opts = {}) {
     getAgeSec: opts.getAgeSec,
     now: opts.now,
     platform: opts.platform || process.platform,
+    // RC2 Fase 1: o que a porta de autorizacao cobra. `runId` diz de QUAL
+    // execucao o pedido fala; `selfPid` impede o supervisor de se matar;
+    // `identidade` permite injetar a observacao em teste sem tocar no disco.
+    runId: opts.runId,
+    selfPid: opts.selfPid,
+    identidade: opts.identidade,
   }
   return (state || []).map((svc) => stopService(svc, ctx))
 }

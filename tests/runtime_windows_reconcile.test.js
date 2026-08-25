@@ -2,6 +2,31 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import { MARCA_DO_SUPERVISOR } from "../src/runtime/signal-authorization.js"
+
+/**
+ * Um registro COMPLETO, do jeito que o supervisor grava desde a Fase 1 do RC2.
+ *
+ * A porta `autorizacaoDeSinal` cobra prova de propriedade antes de QUALQUER
+ * sinal: `spawnedBy`, `runId`, `pgid` (POSIX: o filho e `detached`, logo lider
+ * do proprio grupo), `startedAt` e `command`. Registro parcial nao e autorizado
+ * -- e essa recusa e o comportamento novo, nao um detalhe de fixture.
+ */
+const RUN_ID_DO_TESTE = "test-run-0001"
+const svcProvado = (name, pid, extra = {}) => ({
+  name, pid, pgid: pid,
+  startedAt: new Date(Date.now() - 30_000).toISOString(),
+  command: "node servidor.js",
+  runId: RUN_ID_DO_TESTE,
+  spawnedBy: MARCA_DO_SUPERVISOR,
+  ...extra,
+})
+/** O contexto minimo que a porta exige: runId esperado e identidade observada. */
+const ctxProvado = (extra = {}) => ({
+  runId: RUN_ID_DO_TESTE,
+  getAgeSec: () => 30,
+  ...extra,
+})
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
 const imp = (rel) => import(`${pathToFileURL(path.join(repoRoot, rel))}?t=${Date.now()}`)
