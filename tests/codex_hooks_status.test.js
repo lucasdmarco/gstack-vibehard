@@ -8,6 +8,7 @@
  */
 import test from "node:test"
 import assert from "node:assert/strict"
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises"
@@ -127,12 +128,41 @@ test("`agents doctor` publica o status real sem que ele vire gate", async () => 
 
 // ── Certificação em máquina limpa: preparada, NÃO executada ────────────────
 
-test("nesta máquina a certificação se RECUSA a rodar, e nomeia cada vestígio", async () => {
+test("com VESTÍGIO presente, a certificação se RECUSA a rodar e nomeia cada um", async () => {
+  // ANTES este teste chamava `planoDeCertificacao()` sem argumento, medindo o
+  // HOME REAL e afirmando que HÁ GStack instalado — verdade nesta máquina, falsa
+  // num runner limpo, onde o plano corretamente diz `runnable: true` e o teste
+  // reprovava. Era a falha 407 do RC1. O `home` sempre foi injetável; o teste é
+  // que não usava.
+  const { planoDeCertificacao, VESTIGIOS } = await imp("src/release/clean-machine-e2e.js")
+  const home = mkdtempSync(path.join(tmpdir(), "gstack-home-sujo-"))
+  try {
+    mkdirSync(path.join(home, ".gstack"), { recursive: true })
+    mkdirSync(path.join(home, ".codex", "hooks"), { recursive: true })
+    writeFileSync(path.join(home, ".codex", "hooks.json"), "{}")
+
+    const p = planoDeCertificacao({ home })
+    assert.equal(p.runnable, false, "com vestígio no HOME não é máquina limpa")
+    assert.ok(p.blockers.length >= 3)
+    for (const b of p.blockers) assert.ok(b.path && b.reason, "vestígio sem caminho manda a pessoa procurar")
+    const ids = p.blockers.map((b) => b.id)
+    for (const esperado of ["gstack_home", "codex_hooks", "codex_hooks_dir"]) {
+      assert.ok(ids.includes(esperado), `${esperado} precisa ser NOMEADO`)
+    }
+    assert.ok(VESTIGIOS.length >= p.blockers.length)
+  } finally { rmSync(home, { recursive: true, force: true }) }
+})
+
+test("HOME LIMPO deixa a certificação rodável — o par que prova que a régua mede algo", async () => {
+  // Sem este par, "runnable: false" poderia ser uma constante.
   const { planoDeCertificacao } = await imp("src/release/clean-machine-e2e.js")
-  const p = planoDeCertificacao()
-  assert.equal(p.runnable, false, "há GStack instalado aqui: não é máquina limpa")
-  assert.ok(p.blockers.length > 0)
-  for (const b of p.blockers) assert.ok(b.path && b.reason, "vestígio sem caminho manda a pessoa procurar")
+  const home = mkdtempSync(path.join(tmpdir(), "gstack-home-limpo-"))
+  try {
+    const p = planoDeCertificacao({ home })
+    assert.equal(p.runnable, true, "sem vestígio, a certificação pode rodar")
+    assert.deepEqual(p.blockers, [])
+    assert.equal(p.cell.verdict, "not_run", "poder rodar não é ter rodado")
+  } finally { rmSync(home, { recursive: true, force: true }) }
 })
 
 test("a célula produzida nasce `not_run` — o plano não pinta nada de verde", async () => {

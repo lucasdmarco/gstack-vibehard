@@ -1,4 +1,5 @@
 import { execFileSync } from "child_process"
+import { npmArgv } from "./deps.js"
 import { delimiter, join, resolve } from "path"
 import { existsSync } from "fs"
 import { tmpdir } from "os"
@@ -22,9 +23,64 @@ export const OFFICIAL_SOURCES = Object.freeze({
 const CRITICAL_BINS = Object.freeze(["node", "npm", "git", "python"])
 const OPTIONAL_BINS = Object.freeze(["bun", "uv", "fallow", "headroom", "ecc", "opencode"])
 
+/**
+ * OS FLAGS QUE IMPEDEM O NPM DE ESCREVER AO RESPONDER UMA PERGUNTA.
+ *
+ * ═══ O DEFEITO QUE REJEITOU O RC1 ═══
+ *
+ * `install --audit-only` promete não escrever nada (P0.3) e chega aqui por
+ * `buildSupplyChainReport()`. O npm — mesmo para `config get registry`, sem rede
+ * e sem instalar coisa alguma — grava DOIS arquivos no diretório de cache:
+ *
+ *     <cache>/_logs/<ISO>-debug-0.log
+ *     <cache>/_update-notifier-last-checked
+ *
+ * Em uso real esse cache é `~/.npm`, DENTRO do HOME — exatamente o território que
+ * o P0.3 promete não tocar. A frase "audit-only é READ-ONLY: nada foi escrito"
+ * era falsa em POSIX, em produção.
+ *
+ * ═══ POR QUE NÃO BASTOU REDIRECIONAR O CACHE ═══
+ *
+ * A saída óbvia seria apontar o cache do npm para um diretório efêmero. Ela não
+ * funciona aqui: o ambiente descartável do teste redireciona `TMPDIR`/`TEMP`/`TMP`
+ * para DENTRO do território auditado, então qualquer temporário cairia no que
+ * está sendo medido. E escrever fora do sandbox seria pior — trocaria uma
+ * violação visível por uma invisível.
+ *
+ * A resposta é não gerar o rastro. `--logs-max=0` desliga o arquivo de log;
+ * `--no-update-notifier` desliga o carimbo de verificação. Medido: com os dois,
+ * `npm config get registry` deixa ZERO arquivos.
+ *
+ * Aplicado em `tryExec`, e não nos chamadores, porque `npm` também está em
+ * `CRITICAL_BINS` e apanha um `npm --version`. Espalhar a supressão por call site
+ * é convidar o próximo a esquecer.
+ */
+export const NPM_SEM_ESCRITA = Object.freeze(["--logs-max=0", "--no-update-notifier"])
+
+/**
+ * O `exec` PADRÃO resolve `npm` como o SO exige.
+ *
+ * ═══ O SEGUNDO ACHADO, e ele explica o verde local ═══
+ *
+ * `execFileSync("npm", ...)` sem shell dá ENOENT no Windows: o binário é
+ * `npm.cmd`. `tryExec` engolia o erro e devolvia `null`, então NENHUM processo
+ * npm nascia — e o teste do contrato passava por não ter havido chamada alguma.
+ * O verde era acidente de resolução de binário, não prova de que o contrato
+ * valia. Pior: o check de registry, que é de SEGURANÇA, nunca rodou em Windows;
+ * toda máquina Windows recebia "npm indisponível — registry não verificado".
+ *
+ * `npmArgv` já sabia contornar isso desde o PRD14. Este módulo é que não a usava.
+ */
+const execPadrao = (file, args, opts) => {
+  if (file !== "npm") return execFileSync(file, args, opts)
+  const alvo = npmArgv(args)
+  return execFileSync(alvo.file, alvo.argv, opts)
+}
+
 function tryExec(exec, file, args) {
+  const argv = file === "npm" ? [...args, ...NPM_SEM_ESCRITA] : args
   try {
-    return String(exec(file, args, { stdio: "pipe", shell: false, timeout: 10000, encoding: "utf-8" }) || "").trim()
+    return String(exec(file, argv, { stdio: "pipe", shell: false, timeout: 10000, encoding: "utf-8" }) || "").trim()
   } catch { return null }
 }
 
@@ -103,7 +159,7 @@ export function riskLevel(checks) {
  * PATH locais. `exec`/`env`/`cwd` injetáveis para teste hermético.
  */
 export function buildSupplyChainReport(opts = {}) {
-  const exec = opts.exec || execFileSync
+  const exec = opts.exec || execPadrao
   const env = opts.env || process.env
   const cwd = opts.cwd || process.cwd()
   const checks = [

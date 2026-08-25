@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, readdirSync, existsSync } from "node:fs"
+import { execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -515,4 +516,349 @@ test("`--tarball` nunca reempacota — o Node precisa ser a única variável", (
   assert.match(src, /tarballArg \?\? empacotar\(\)/,
     "com `--tarball` o script usa o artefato dado; sem ele, empacota uma vez só")
   assert.match(src, /sha256\(tarball\)/, "o relatório carrega o hash do artefato medido")
+})
+
+// ── O ciclo de vida COMPLETO — PRD52 S52.O ──────────────────────────────────
+
+/**
+ * A CÉLULA DO §26.3 E O RUNNER PRECISAM FALAR DA MESMA COISA.
+ *
+ * O defeito que este teste guarda não foi um bug de código: foi um contrato que
+ * ninguém tinha ligado às pontas. A célula recusa `pass` sem
+ * `uninstallReceiptRef`; o runner media instalação e runtime e parava ali. As
+ * duas metades estavam certas e o resultado era um CI 12/12 verde que jamais
+ * poderia pintar uma célula — e a leitura fácil ("o CI ainda não rodou")
+ * escondia que faltava MEDIÇÃO, não execução.
+ *
+ * A asserção é sobre a superfície do runner porque é lá que o buraco existia:
+ * um oráculo que ninguém chama não mede nada, e o relatório não tem como
+ * denunciar a ausência de um oráculo que ninguém escreveu.
+ */
+test("o runner mede o ciclo INTEIRO: instalação, runtime e uninstall", () => {
+  const src = fonte()
+  const bloco = src.slice(src.indexOf("function rodarOraculos"), src.indexOf("function resultadoMedido"))
+
+  assert.match(bloco, /oraculoUninstall\(/, "o uninstall precisa ser CHAMADO, não só existir")
+  assert.match(bloco, /ok\("install"/, "o recibo de install vem do próprio bloco de oráculos")
+  assert.ok(bloco.indexOf("oraculoUninstall(") > bloco.indexOf("oraculoState("),
+    "uninstall apaga o pacote que os outros usam — precisa ser o último")
+})
+
+/**
+ * O oráculo verifica EFEITO, não exit code: um `npm uninstall` que sai 0 e deixa
+ * a árvore no lugar passaria por qualquer verificação de status, e a célula
+ * ficaria verde afirmando um uninstall que não aconteceu.
+ */
+test("o oráculo de uninstall confere o disco, não o exit code", () => {
+  const src = fonte()
+  const corpo = src.slice(src.indexOf("function oraculoUninstall"), src.indexOf("Roda os oraculos do produto"))
+
+  assert.match(corpo, /existsSync\(alvo\)/, "precisa olhar o diretório do pacote")
+  assert.match(corpo, /ja ausente ANTES/, "pacote ausente antes do teste não é uninstall provado — é medição vazia")
+  assert.match(corpo, /continua em node_modules/, "exit 0 com árvore no lugar precisa reprovar")
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// PROVENIÊNCIA DA ÂNCORA — RC2, item 1
+//
+// O RC1 (`158746c`) foi rejeitado aqui. O workflow baixava o tarball para
+// `dist-matrix/` DENTRO do checkout, e nem esse diretório nem
+// `runtime-matrix-*.json` estavam ignorados. `git status --porcelain` nunca
+// estava vazio quando `ancoraDeCommit()` rodava, então `origem.sujo` saía `true`
+// nas 12 células POR CONSTRUÇÃO — e o portão de proveniência ficava
+// insatisfazível pelo próprio CI que deveria satisfazê-lo.
+//
+// A correção foi tirar o artefato do checkout, e NÃO adicionar `dist-matrix/` ao
+// `.gitignore`. A distinção é o assunto deste bloco: esconder a sujeira cegaria
+// o oráculo justamente para o caso que ele existe para ver. Os testes abaixo
+// cobram as duas metades — a árvore limpa produz `sujo: false`, e um arquivo não
+// rastreado REAL continua produzindo `sujo: true`.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Um repositório git de verdade, descartável. `ancoraDeCommit` fala com o git. */
+const ancora = async (dir) => (await imp()).ancoraDeCommit(dir)
+
+function repoDescartavel() {
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-ancora-"))
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] })
+  git("init", "-q")
+  git("config", "user.email", "rc2@teste.local")
+  git("config", "user.name", "RC2")
+  git("config", "commit.gpgsign", "false")
+  writeFileSync(path.join(dir, "arquivo.txt"), "conteudo\n")
+  git("add", "arquivo.txt")
+  git("commit", "-q", "-m", "base")
+  return { dir, git, head: git("rev-parse", "HEAD").trim() }
+}
+
+test("ÁRVORE LIMPA: a âncora carrega o commit e `sujo: false`", async () => {
+  const r = repoDescartavel()
+  try {
+    const a = await ancora(r.dir)
+    assert.equal(a.commit, r.head)
+    assert.equal(a.sujo, false, "sem isto, nenhum relatório poderia certificar candidato algum")
+  } finally { cleanupTmp(r.dir) }
+})
+
+test("CONTROLE NEGATIVO: arquivo NÃO RASTREADO real ainda produz `sujo: true`", async () => {
+  // Este é o teste que impede a correção errada. Se alguém "resolver" o RC1
+  // adicionando diretórios ao `.gitignore`, o oráculo passa a não enxergar
+  // arquivo não rastreado — e este caso fica vermelho.
+  const r = repoDescartavel()
+  try {
+    assert.equal((await ancora(r.dir)).sujo, false, "precondição: limpa antes")
+    writeFileSync(path.join(r.dir, "intruso-nao-rastreado.txt"), "nao versionado\n")
+    const a = await ancora(r.dir)
+    assert.equal(a.commit, r.head, "o commit continua o mesmo — o que mudou foi a sujeira")
+    assert.equal(a.sujo, true, "arquivo não rastreado É sujeira, e o oráculo precisa vê-la")
+  } finally { cleanupTmp(r.dir) }
+})
+
+test("CONTROLE NEGATIVO: arquivo RASTREADO e modificado também produz `sujo: true`", async () => {
+  const r = repoDescartavel()
+  try {
+    writeFileSync(path.join(r.dir, "arquivo.txt"), "conteudo alterado\n")
+    assert.equal((await ancora(r.dir)).sujo, true)
+  } finally { cleanupTmp(r.dir) }
+})
+
+test("CONTROLE NEGATIVO: diretório IGNORADO não suja — e é por isso que `.gitignore` não corrige o RC1", async () => {
+  // A demonstração do porquê da correção escolhida. Bastaria um `.gitignore`
+  // para o `sujo` virar `false` com o artefato ainda dentro do checkout — e o
+  // relatório passaria a afirmar "árvore limpa" sobre uma árvore que tem um
+  // tarball de 2,6 MB no meio. A afirmação ficaria verde e falsa.
+  const r = repoDescartavel()
+  try {
+    writeFileSync(path.join(r.dir, ".gitignore"), "dist-matrix/\n")
+    r.git("add", ".gitignore")
+    r.git("commit", "-q", "-m", "ignora dist-matrix")
+    mkdirSync(path.join(r.dir, "dist-matrix"))
+    writeFileSync(path.join(r.dir, "dist-matrix", "pacote.tgz"), "bytes")
+
+    assert.equal((await ancora(r.dir)).sujo, false,
+      "ignorado não suja — e é exatamente essa cegueira que a correção por `.gitignore` compraria")
+    // O artefato ESTÁ lá. A árvore só parece limpa.
+    assert.equal(existsSync(path.join(r.dir, "dist-matrix", "pacote.tgz")), true)
+  } finally { cleanupTmp(r.dir) }
+})
+
+test("fora de repositório, a âncora DECLARA a ausência em vez de inventar", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-sem-git-"))
+  try {
+    const a = await ancora(dir)
+    assert.equal(a.commit, null)
+    assert.equal(a.sujo, null, "`null` é 'não sei'; `false` seria uma afirmação que ninguém mediu")
+    assert.match(a.motivo, /git indisponivel|fora de repositorio/)
+  } finally { cleanupTmp(dir) }
+})
+
+// ── O workflow não pode voltar a escrever no checkout ──────────────────────
+
+const WORKFLOW = path.join(repoRoot, ".github", "workflows", "runtime-compat.yml")
+
+test("o workflow escreve o tarball e os relatórios em `runner.temp`, nunca no checkout", () => {
+  const yml = readFileSync(WORKFLOW, "utf-8")
+
+  // A regressão que derrubou o RC1, em forma de asserção: qualquer caminho de
+  // ESCRITA relativo ao checkout volta a sujar a árvore.
+  assert.doesNotMatch(yml, /path:\s*dist-matrix/, "download-artifact não pode cair dentro do checkout")
+  assert.doesNotMatch(yml, /--pack-destination\s+dist-matrix/, "o pack não escreve no checkout")
+  assert.doesNotMatch(yml, /tee\s+"runtime-matrix-/, "o relatório não é escrito na raiz do repositório")
+  assert.match(yml, /runner\.temp\s*\}\}\/gstack-matrix/, "o artefato vive em `runner.temp`")
+})
+
+test("os três jobs usam `fetch-depth: 0` — há gates que consultam HISTÓRICO", () => {
+  // `git cat-file` e `git diff --check <base>..HEAD` não encontram objeto algum
+  // num clone raso, e a falha aparece como defeito de produto quando é falta de
+  // história. Duas das 17 falhas do RC1 eram isso.
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  const checkouts = [...yml.matchAll(/uses:\s*actions\/checkout@v4\s*\n(\s*)with:\s*\n\s*fetch-depth:\s*0/g)]
+  assert.equal(checkouts.length, 3, "pack, matrix e aggregate — os três")
+  assert.equal((yml.match(/actions\/checkout@v4/g) || []).length, 3, "e não há checkout sem `with:`")
+})
+
+test("o workflow COBRA árvore limpa em voz alta, antes e depois da matriz", () => {
+  // Sem esta checagem, uma regressão que voltasse a escrever no checkout só
+  // apareceria doze células depois, como `sujo: true` sem explicação.
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  const cobrancas = (yml.match(/git status --porcelain/g) || []).length
+  assert.ok(cobrancas >= 3, `esperava a cobrança nos três jobs, achei ${cobrancas}`)
+})
+
+test("`.gitignore` NÃO ganhou `dist-matrix` — a correção foi tirar do checkout", () => {
+  const ignore = readFileSync(path.join(repoRoot, ".gitignore"), "utf-8")
+  assert.doesNotMatch(ignore, /^\s*dist-matrix/m,
+    "ignorar cegaria o oráculo para arquivo não rastreado, que é o caso que ele existe para ver")
+  assert.doesNotMatch(ignore, /^\s*runtime-matrix-/m)
+})
+
+/**
+ * O CONTEXTO `runner` NÃO EXISTE EM `env:` DE JOB — e este teste existe porque o
+ * GitHub recusou o workflow INTEIRO por causa disso.
+ *
+ * A mensagem foi `HTTP 422: Unrecognized named-value: 'runner'`, e a consequência
+ * é pior do que um job vermelho: um workflow que não parseia **não roda**, então
+ * não há execução para inspecionar nem log para ler. O erro só aparece no
+ * momento do dispatch, depois do push — tarde demais num fluxo de congelamento
+ * de candidato, onde qualquer mudança de workflow invalida o SHA.
+ *
+ * `runner`, `steps` e `job` só são resolvidos DENTRO de um step. Em `env:` de job
+ * valem `github`, `inputs`, `vars`, `secrets`, `matrix` e `needs` — e mais nada.
+ */
+const CONTEXTOS_PROIBIDOS_EM_JOB = Object.freeze(["runner", "steps", "job", "env"])
+
+/** As linhas de `env:` no nível de JOB (indentação de 4 espaços). */
+function envDeJob(yml) {
+  const linhas = yml.split("\n")
+  const achados = []
+  let dentro = false
+  for (const l of linhas) {
+    if (/^    env:\s*$/.test(l)) { dentro = true; continue }
+    if (dentro) {
+      if (/^      \S/.test(l)) { achados.push(l); continue }
+      dentro = false
+    }
+  }
+  return achados
+}
+
+test("nenhum `env:` de JOB usa contexto que só existe dentro de step", () => {
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  for (const linha of envDeJob(yml)) {
+    for (const ctx of CONTEXTOS_PROIBIDOS_EM_JOB) {
+      assert.doesNotMatch(linha, new RegExp(`\\$\\{\\{\\s*${ctx}\\.`),
+        `\`env:\` de job usando \`${ctx}.\` — o GitHub recusa o workflow INTEIRO, e um workflow que não parseia não roda: ${linha.trim()}`)
+    }
+  }
+})
+
+test("`${RUNNER_TEMP}` também não resolve em `env:` — o valor ficaria literal", () => {
+  // A primeira tentativa de correção trocou `${{ runner.temp }}` por
+  // `${RUNNER_TEMP}` no mesmo `env:` de job. O GitHub aceitaria o parse, mas o
+  // valor NÃO é expandido: `$DIST` no shell renderia a string
+  // `${RUNNER_TEMP}/gstack-matrix`, e `mkdir` criaria um diretório com esse nome
+  // literal. Falha silenciosa é pior que 422.
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  for (const linha of envDeJob(yml)) {
+    assert.doesNotMatch(linha, /\$\{RUNNER_TEMP\}/,
+      `\`env:\` de job com \`\${RUNNER_TEMP}\` — não é expandido, vira caminho literal: ${linha.trim()}`)
+  }
+})
+
+test("os steps que usam `$DIST`/`$RELATORIO` DECLARAM as variáveis localmente", () => {
+  // O par positivo: tirar do job só está certo se os steps passarem a declarar.
+  const yml = readFileSync(WORKFLOW, "utf-8")
+  const blocos = yml.split(/\n      - /).slice(1)
+  for (const bloco of blocos) {
+    const usa = [...bloco.matchAll(/\$(?:\{)?(DIST|RELATORIO|RELATORIOS|AGREGADO)\b/g)].map((m) => m[1])
+    if (usa.length === 0) continue
+    for (const nome of new Set(usa)) {
+      assert.match(bloco, new RegExp(`^\\s+${nome}:`, "m"),
+        `step usa \`$${nome}\` sem declará-la no próprio \`env:\``)
+    }
+  }
+})
+
+/**
+ * CHAVE DUPLICADA NUM WORKFLOW — o defeito que o YAML tolerante esconde.
+ *
+ * O `test.yml` foi para o GitHub com DOIS blocos `with:` no mesmo step:
+ *
+ *     - uses: actions/checkout@v4
+ *       with:
+ *         fetch-depth: 0
+ *       with:
+ *         fetch-depth: 0
+ *
+ * O `yaml.safe_load` do Python aceita e sobrescreve em silêncio, então a
+ * validação local passou. O GitHub recusou, e a run saiu `failure` com **zero
+ * jobs** — o mesmo desfecho do 422: nada roda, não há log para ler, e o erro só
+ * aparece depois do push.
+ *
+ * Um parser tolerante não serve para validar workflow. Este teste não usa
+ * parser: compara IRMÃOS diretos, que é onde a duplicata acontece.
+ */
+
+/** A chave YAML desta linha, ou `null` se a linha nao declara chave. */
+function chaveDaLinha(linha) {
+  const m = /^(\s*)(-\s+)?([A-Za-z_][\w-]*):(\s|$)/.exec(linha)
+  if (!m) return null
+  const listaPrefixo = m[2] ? m[2].length : 0
+  return { nome: m[3], indent: m[1].length + listaPrefixo, abreItem: Boolean(m[2]) }
+}
+
+/**
+ * Fecha os blocos mais fundos que a chave atual.
+ *
+ * AS CHAVES DO `for` NAO SAO DECORATIVAS. Sem elas isto era um dangling-else: o
+ * `else` casava com o `if` INTERNO, e no caminho sem `- ` nada era fechado --
+ * entao `branches:` sob `push:` e sob `pull_request:` virava "duplicata". A
+ * regua acusava workflow correto, que e a pior falha possivel numa regua.
+ */
+function fecharBlocos(pilha, chave) {
+  const ate = chave.abreItem ? chave.indent - 1 : chave.indent
+  for (const k of [...pilha.keys()]) {
+    if (k > ate) pilha.delete(k)
+  }
+}
+
+/** Duplicatas entre chaves IRMAS (mesma indentacao, mesmo bloco). */
+function chavesDuplicadas(texto) {
+  const achados = []
+  const pilha = new Map()
+  for (const [n, linha] of texto.split("\n").entries()) {
+    const chave = chaveDaLinha(linha)
+    if (!chave) continue
+    fecharBlocos(pilha, chave)
+    if (!pilha.has(chave.indent)) pilha.set(chave.indent, new Set())
+    const irmas = pilha.get(chave.indent)
+    if (irmas.has(chave.nome)) {
+      achados.push(`linha ${n + 1}: \`${chave.nome}\` repetida entre irmãs`)
+    }
+    irmas.add(chave.nome)
+  }
+  return achados
+}
+
+test("a busca por chave duplicada ACHA uma duplicata de verdade", () => {
+  // Controle da própria régua: sem ele, "nenhuma duplicata" poderia significar
+  // que a função nunca acha nada.
+  const comDuplicata = [
+    "jobs:",
+    "  test:",
+    "    steps:",
+    "      - uses: actions/checkout@v4",
+    "        with:",
+    "          fetch-depth: 0",
+    "        with:",
+    "          fetch-depth: 0",
+  ].join("\n")
+  const achados = chavesDuplicadas(comDuplicata)
+  assert.equal(achados.length, 1, `esperava 1 duplicata, vi ${JSON.stringify(achados)}`)
+  assert.match(achados[0], /`with` repetida/)
+})
+
+test("chaves iguais em STEPS DIFERENTES não são duplicata", () => {
+  // O par negativo: `with:` aparece em quase todo step, e acusá-lo aí seria uma
+  // régua que reprova workflow correto.
+  const normal = [
+    "    steps:",
+    "      - uses: actions/checkout@v4",
+    "        with:",
+    "          fetch-depth: 0",
+    "      - uses: actions/setup-node@v4",
+    "        with:",
+    "          node-version: 22",
+  ].join("\n")
+  assert.deepEqual(chavesDuplicadas(normal), [])
+})
+
+test("nenhum workflow do repositório tem chave duplicada entre irmãs", () => {
+  const dir = path.join(repoRoot, ".github", "workflows")
+  const arquivos = readdirSync(dir).filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"))
+  assert.ok(arquivos.length >= 2, "o repositório precisa ter workflows para conferir")
+  for (const f of arquivos) {
+    const achados = chavesDuplicadas(readFileSync(path.join(dir, f), "utf-8"))
+    assert.deepEqual(achados, [], `${f}: ${achados.join("; ")}`)
+  }
 })
