@@ -101,7 +101,14 @@ test("CONTROLE NEGATIVO: PATH resolvendo OUTRO Node é detectado de fato", async
     assert.equal(r.pathApontaAlvo, false, "o PATH resolve para o diretório falso")
     assert.equal(r.problemas.length, 1, "o problema precisa ser reportado")
     assert.match(r.problemas[0], /PATH resolve `node` para/, "a razão nomeia o que foi resolvido")
-    assert.ok(r.problemas[0].includes(falso), "e mostra o caminho errado encontrado")
+    // O TOKEN UNICO, nao o caminho inteiro. No Windows o `where` pode devolver
+    // o caminho em 8.3 (`GSTACK~1`) ou com outra caixa, e no macOS o temp e
+    // symlink -- comparar a string completa mede a FORMA do caminho, nao o
+    // achado. Medido no runner Windows do CI: a mensagem trazia o diretorio
+    // certo numa forma que `includes` nao casava.
+    const token = path.basename(falso).toLowerCase()
+    assert.ok(r.problemas[0].toLowerCase().includes(token),
+      `a mensagem precisa nomear o diretorio falso (${token}); veio: ${r.problemas[0]}`)
   } finally { cleanupTmp(falso) }
 })
 
