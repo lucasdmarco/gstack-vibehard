@@ -7,7 +7,7 @@ import { classifyWorkspace } from "../runtime/workspace.js"
 import { routeDefaultOn } from "../tools/headroom-policy.js"
 import { readProjectMarker } from "../project/identity.js"
 import {
-  planStart, stopAll, stopOutcome, pollReadiness, killTreeCommand, isAlive, waitPidsExit,
+  planStart, stopAll, stopAllPhased, stopOutcome, pollReadiness, killTreeCommand, isAlive, waitPidsExit,
   writeServiceState, readAllState, clearState, logsDir,
 } from "../runtime/supervisor.js"
 import { resolveSecrets } from "../secrets/broker.js"
@@ -116,10 +116,11 @@ export function winKillExec(execImpl = execFileSync) {
 // ainda segura a porta/log e o novo nasce unhealthy — race do taskkill).
 async function restartAlive(alive, json) {
   const onWin = process.platform === "win32"
-  const killed = stopAll(alive, onWin ? { exec: winKillExec() } : {})
-  if (!json) killed.forEach((r) => info(`  • reiniciando — parei o antigo ${r.name}: ${r.status}`))
-  // TODOS os pids (não só "stopped"): "already-gone" pode estar em teardown de handles.
-  await waitPidsExit(killed.map((r) => r.pid))
+  // A MESMA ESCADA do `stop` (S54.1). Este caminho também precisa dela: sem a
+  // fase forçada, o default gracioso deixaria o serviço antigo vivo segurando
+  // porta e log, e o novo nasceria unhealthy — o oposto do que `--force` promete.
+  const fases = await stopAllPhased(alive, onWin ? { exec: winKillExec() } : {})
+  if (!json) fases.results.forEach((r) => info(`  • reiniciando — parei o antigo ${r.name}: ${r.status} (${r.resolvedBy})`))
 }
 // idempotência: se já há runtime VIVO, NÃO relança sem --force (senão órfã os
 // antigos). Retorna false → o `dev` deve abortar.
@@ -158,6 +159,21 @@ function awaitSpawn(child) {
   })
 }
 const spawnDetail = (err) => (err && (err.code || err.message)) || "spawn falhou"
+
+/**
+ * O registro de NASCIMENTO do serviço — gravado antes de qualquer espera.
+ *
+ * Sem `pid` o registro ainda vale: diz que um spawn foi TENTADO e não se sabe o
+ * desfecho. O `stop` trata isso como `possible_orphan` e se recusa a limpar o
+ * state, porque apagar o único rastro de um processo que talvez exista é a pior
+ * saída possível.
+ */
+function registrarNascimento(cwd, p, child, logPath, startedAt) {
+  writeServiceState(cwd, p.name, {
+    name: p.name, pid: child.pid, port: p.port,
+    status: "spawning", log: logPath, command: p.command, startedAt,
+  })
+}
 function failService(cwd, p, logPath, json, detail) {
   writeServiceState(cwd, p.name, { name: p.name, port: p.port, status: "failed", log: logPath, command: p.command, detail })
   if (!json) warn(`  ✗ ${p.name}: falhou ao iniciar — ${detail}`)
@@ -165,12 +181,26 @@ function failService(cwd, p, logPath, json, detail) {
 }
 async function startOneService(p, cwd, json) {
   const logPath = join(logsDir(cwd), `${p.name}.log`)
+  const startedAt = new Date().toISOString()
   const { child, fd } = spawnServiceChild(p, cwd, logPath)
+  // PRD54 S54.2b (§2.1 prova 7) — o PID VAI PARA O DISCO ANTES DE QUALQUER
+  // `await`.
+  //
+  // O `spawn` devolve `child.pid` de forma SÍNCRONA; só o `awaitSpawn` é
+  // assíncrono. A ordem anterior era spawn → await → grava, e nesse intervalo o
+  // processo já existia, já era `detached` e ainda não tinha registro. Se o CLI
+  // morresse ali (Ctrl+C, kill, crash), o filho sobrevivia INVISÍVEL: medido,
+  // com `stop --json` devolvendo `{"stopped":[]}` e exit 0 enquanto o processo
+  // seguia vivo segurando porta e log.
+  //
+  // Gravar antes do `await` reduz a janela a código síncrono. `spawning` é o
+  // estado honesto de "existe, ainda não confirmei que subiu" — as linhas
+  // seguintes o promovem a `starting` ou a `failed`.
+  registrarNascimento(cwd, p, child, logPath, startedAt)
   const outcome = await awaitSpawn(child)
   child.unref()
   try { closeSync(fd) } catch { /* ok */ }
   if (!outcome.ok) return failService(cwd, p, logPath, json, spawnDetail(outcome.err))
-  const startedAt = new Date().toISOString()
   writeServiceState(cwd, p.name, { name: p.name, pid: child.pid, port: p.port, status: "starting", log: logPath, command: p.command, startedAt })
   if (!json) info(`  ▸ ${p.name} (pid ${child.pid})${p.port ? ` :${p.port}` : ""} — ${p.command}`)
   return { name: p.name, pid: child.pid, port: p.port, log: logPath, command: p.command, startedAt, readinessPath: p.readinessPath, readinessTimeout: p.readinessTimeout }
@@ -302,19 +332,24 @@ export async function stopCommand(args = [], opts = {}) {
   const json = args.includes("--json")
   const state = readAllState(cwd)
   if (state.length === 0) return stopNothing(json)
-  const results = stopAll(state, stopExecOpts(opts))
-  // `stop` só reporta "parado" quando os processos MORRERAM de verdade (senão remover
-  // o dir do projeto logo após dá EBUSY no Windows — PRD14 §4.14). Espera TODOS os
-  // pids do state, não só status "stopped": um "already_gone" pode ainda estar em
-  // teardown de handles (cwd/log) — isAlive filtra os já mortos de graça.
-  const stillAlive = await waitPidsExit(results.map((r) => r.pid), { timeoutMs: opts.waitTimeoutMs || 5000 })
+  // PRD54 S54.1 — a ESCADA do §2.1: pede, espera bounded, e só então força a
+  // árvore. `stop` só reporta "parado" quando os processos MORRERAM de verdade
+  // (senão remover o dir do projeto logo após dá EBUSY no Windows — PRD14
+  // §4.14), e a espera de cada fase já vive dentro de `stopAllPhased`.
+  const fases = await stopAllPhased(state, {
+    ...stopExecOpts(opts),
+    gracePeriodMs: opts.gracePeriodMs,
+    forceTimeoutMs: opts.waitTimeoutMs || 5000,
+  })
+  const results = fases.results
+  const stillAlive = fases.stillAlive
   // P0.2: só limpa o state quando NADA ficou pendente (vivo/negado/não-verificado). Apagar
   // com pid vivo era o bug que impedia a 2ª tentativa e deixava órfão/porta/handle presos.
   const outcome = stopOutcome(results, stillAlive)
   if (outcome.clearable) clearState(cwd)
   // S51.1.1: reporta os results RECONCILIADOS (pós-espera), não os da probe imediata.
   // `stopOutcome` sempre devolve `results` (reconciliados) — sem fallback (evita branch extra).
-  if (json) process.stdout.write(JSON.stringify({ stopped: outcome.results, stillAlive, cleared: outcome.clearable, exitCode: outcome.exitCode }) + "\n")
+  if (json) process.stdout.write(JSON.stringify({ stopped: outcome.results, stillAlive, escalated: fases.escalated, cleared: outcome.clearable, exitCode: outcome.exitCode }) + "\n")
   else renderStop(outcome.results, outcome, opts)
   return outcome.exitCode
 }

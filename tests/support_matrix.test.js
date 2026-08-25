@@ -25,8 +25,15 @@ async function repoComGrade(os, node) {
   return dir
 }
 
-const celulaProvada = (os, nodeVersion) => ({
-  os, arch: "x64", nodeVersion,
+const SHA_DA_FIXTURE = "a".repeat(40)
+
+/**
+ * A fixture passou a carregar `sourceCommit` (S54.4g): recibo que nao diz de que
+ * arvore veio nao cobre celula, e uma fixture sem origem estaria testando um
+ * caminho que o produto nao aceita mais.
+ */
+const celulaProvada = (os, nodeVersion, sourceCommit = SHA_DA_FIXTURE) => ({
+  os, arch: "x64", nodeVersion, sourceCommit,
   packageHash: "sha256:pkg", installReceiptRef: "r/install", runtimeReceiptRef: "r/runtime",
   uninstallReceiptRef: "r/uninstall", verdict: "pass",
 })
@@ -67,7 +74,7 @@ test("célula com os quatro recibos é `pass` e entra na matriz pública", async
   const dir = await repoComGrade(["ubuntu-latest"], [22])
   try {
     const chave = chaveDaCelula("ubuntu-latest", "22")
-    const m = construirMatriz({ cwd: dir, receipts: { [chave]: celulaProvada("ubuntu-latest", "22") } })
+    const m = construirMatriz({ cwd: dir, expectedCommit: SHA_DA_FIXTURE, receipts: { [chave]: celulaProvada("ubuntu-latest", "22") } })
     assert.deepEqual(m.proven, [chave])
     assert.deepEqual(m.invalidCells, [])
   } finally { await rm(dir, { recursive: true, force: true }) }
@@ -79,7 +86,7 @@ test("CONTROLE NEGATIVO: `pass` sem os quatro recibos é célula MALFORMADA, nã
   try {
     const chave = chaveDaCelula("ubuntu-latest", "22")
     const alegada = { ...celulaProvada("ubuntu-latest", "22"), uninstallReceiptRef: null }
-    const m = construirMatriz({ cwd: dir, receipts: { [chave]: alegada } })
+    const m = construirMatriz({ cwd: dir, expectedCommit: SHA_DA_FIXTURE, receipts: { [chave]: alegada } })
     assert.equal(m.invalidCells.length, 1, "um verde alegado não vira verde por ser alegado")
     assert.ok(m.invalidCells[0].problems.some((p) => p.includes("uninstallReceiptRef")))
   } finally { await rm(dir, { recursive: true, force: true }) }
@@ -101,7 +108,7 @@ test("reduzir a faixa declarada é legítimo; ampliar sem célula verde não", a
   const dir = await repoComGrade(["ubuntu-latest"], [20, 22])
   try {
     const provada = chaveDaCelula("ubuntu-latest", "22")
-    const m = construirMatriz({ cwd: dir, receipts: { [provada]: celulaProvada("ubuntu-latest", "22") } })
+    const m = construirMatriz({ cwd: dir, expectedCommit: SHA_DA_FIXTURE, receipts: { [provada]: celulaProvada("ubuntu-latest", "22") } })
     assert.deepEqual(problemasDaDeclaracao([provada], m), [], "declarar SÓ a provada é honesto")
     assert.equal(problemasDaDeclaracao([provada, chaveDaCelula("ubuntu-latest", "20")], m).length, 1)
   } finally { await rm(dir, { recursive: true, force: true }) }
@@ -153,4 +160,154 @@ test("CONTROLE NEGATIVO: declaração acima da prova reprova o release", async (
   })
   assert.equal(check(r).status, "failed")
   assert.ok(check(r).detail.includes("sem prova"))
+})
+
+// ═══════════════════════════════════════════════════════════════════════════
+// `construirMatriz` É FAIL-CLOSED — S54.4g
+//
+// A verificação de proveniência morava em quem chamava, e três chamadores em
+// quatro não chamavam. Agora a regra é da função: sem `expectedCommit`, recibo
+// nenhum cobre; com ele, só cobre o recibo que declara o mesmo commit.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const SHA = SHA_DA_FIXTURE
+const OUTRO_SHA = "b".repeat(40)
+
+/** O mesmo `repoComGrade`, com o descarte garantido — estes testes sao muitos. */
+async function comWorkflow(os, node, fn) {
+  const dir = await repoComGrade(os, node)
+  try { await fn(dir) } finally { await rm(dir, { recursive: true, force: true }) }
+}
+
+const celulaDoCommit = (os, node, commit) => ({
+  ...celulaProvada(os, node), sourceCommit: commit,
+})
+
+test("SEM `expectedCommit`, recibo nenhum cobre — e a matriz DIZ que é inconclusiva", async () => {
+  const { construirMatriz, chaveDaCelula } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const chave = chaveDaCelula("ubuntu-latest", "22")
+    const m = construirMatriz({ cwd: dir, receipts: { [chave]: celulaDoCommit("ubuntu-latest", "22", SHA) } })
+
+    assert.equal(m.counts.pass, 0)
+    assert.equal(m.counts.not_run, 1)
+    assert.equal(m.provenance.state, "inconclusive")
+    assert.match(m.provenance.problems[0], /sem `expectedCommit`/)
+    assert.deepEqual(m.provenance.discarded, [chave], "o descarte fica NOMEADO — silêncio pareceria CI que nunca rodou")
+  })
+})
+
+test("CONTROLE POSITIVO: com o `expectedCommit` certo, o mesmo recibo cobre", async () => {
+  const { construirMatriz, chaveDaCelula } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const chave = chaveDaCelula("ubuntu-latest", "22")
+    const m = construirMatriz({
+      cwd: dir, expectedCommit: SHA,
+      receipts: { [chave]: celulaDoCommit("ubuntu-latest", "22", SHA) },
+    })
+    assert.equal(m.counts.pass, 1)
+    assert.equal(m.provenance.state, "verified")
+    assert.deepEqual(m.provenance.discarded, [])
+  })
+})
+
+test("CONTROLE NEGATIVO: recibo de OUTRO commit é descartado, e o motivo nomeia os dois", async () => {
+  const { construirMatriz, chaveDaCelula } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const chave = chaveDaCelula("ubuntu-latest", "22")
+    const m = construirMatriz({
+      cwd: dir, expectedCommit: SHA,
+      receipts: { [chave]: celulaDoCommit("ubuntu-latest", "22", OUTRO_SHA) },
+    })
+    assert.equal(m.counts.pass, 0)
+    assert.equal(m.counts.not_run, 1)
+    assert.match(m.provenance.discarded[0], new RegExp(OUTRO_SHA))
+    assert.match(m.provenance.discarded[0], new RegExp(SHA))
+  })
+})
+
+test("recibo SEM `sourceCommit` não cobre — evidência sem origem é evidência de coisa nenhuma", async () => {
+  const { construirMatriz, chaveDaCelula } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const chave = chaveDaCelula("ubuntu-latest", "22")
+    // `celulaProvada` agora carrega origem por padrão; aqui ela é removida de
+    // propósito, que é o caso de um recibo antigo, escrito antes da regra.
+    const semOrigem = { ...celulaProvada("ubuntu-latest", "22"), sourceCommit: null }
+    const m = construirMatriz({ cwd: dir, expectedCommit: SHA, receipts: { [chave]: semOrigem } })
+    assert.equal(m.counts.pass, 0)
+    assert.match(m.provenance.discarded[0], /sem `sourceCommit`/)
+  })
+})
+
+test("FORMA ERRADA reprova em voz alta: `receipts` como LISTA não vira doze `not_run` silenciosos", async () => {
+  // Uma lista indexa por posição e daria `undefined` em toda chave. O resultado
+  // pareceria um CI que nunca rodou — o erro do chamador viraria diagnóstico
+  // errado sobre o CI.
+  const { construirMatriz } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const m = construirMatriz({ cwd: dir, expectedCommit: SHA, receipts: [celulaDoCommit("ubuntu-latest", "22", SHA)] })
+    assert.equal(m.provenance.state, "inconclusive")
+    assert.match(m.provenance.problems[0], /veio como LISTA/)
+    assert.equal(m.counts.not_run, 1)
+  })
+})
+
+test("recibo malformado dentro do mapa é descartado por nome, sem derrubar a matriz", async () => {
+  const { construirMatriz, chaveDaCelula } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const chave = chaveDaCelula("ubuntu-latest", "22")
+    for (const lixo of [null, "texto", 42]) {
+      const m = construirMatriz({ cwd: dir, expectedCommit: SHA, receipts: { [chave]: lixo } })
+      assert.equal(m.counts.not_run, 1)
+      assert.match(m.provenance.discarded[0], /malformado|sem `sourceCommit`/)
+    }
+  })
+})
+
+// ── Mutation controls ──────────────────────────────────────────────────────
+
+test("MUTATION CONTROL: remover a comparação de commit deixa recibo alheio pintar a célula", async () => {
+  const { construirMatriz, chaveDaCelula } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const chave = chaveDaCelula("ubuntu-latest", "22")
+    const alheio = { [chave]: celulaDoCommit("ubuntu-latest", "22", OUTRO_SHA) }
+
+    // A MUTAÇÃO, escrita à mão: usar os recibos sem perguntar de onde vieram.
+    // É literalmente o código anterior a esta correção.
+    const semFiltro = construirMatrizSemProveniencia(alheio)
+    assert.equal(semFiltro.pass, 1, "a mutação pinta a célula com evidência de outra árvore")
+
+    assert.equal(construirMatriz({ cwd: dir, expectedCommit: SHA, receipts: alheio }).counts.pass, 0,
+      "a versão CORRETA não pinta")
+  })
+})
+
+/** A mutação: o filtro de proveniência simplesmente não existe. */
+function construirMatrizSemProveniencia(receipts) {
+  return { pass: Object.values(receipts).filter((c) => c.verdict === "pass").length }
+}
+
+test("MUTATION CONTROL: remover a exigência de `expectedCommit` restaura a cobertura falsa", async () => {
+  const { construirMatriz, chaveDaCelula } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const chave = chaveDaCelula("ubuntu-latest", "22")
+    const receipts = { [chave]: celulaDoCommit("ubuntu-latest", "22", SHA) }
+
+    // Sem alvo, a mutação usa tudo o que recebeu.
+    assert.equal(construirMatrizSemProveniencia(receipts).pass, 1)
+    assert.equal(construirMatriz({ cwd: dir, receipts }).counts.pass, 0,
+      "a versão CORRETA exige o alvo antes de contar qualquer cobertura")
+  })
+})
+
+test("MUTATION CONTROL: aceitar LISTA silenciosamente faria a matriz culpar o CI pelo erro do chamador", async () => {
+  const { construirMatriz } = await M()
+  await comWorkflow(["ubuntu-latest"], ["22"], (dir) => {
+    const lista = [celulaDoCommit("ubuntu-latest", "22", SHA)]
+    // A mutação: indexar a lista como se fosse mapa. Nenhum erro, zero cobertura,
+    // e nada dizendo que a forma estava errada.
+    const m = construirMatriz({ cwd: dir, expectedCommit: SHA, receipts: lista })
+    assert.notDeepEqual(m.provenance.problems, [],
+      "a versão CORRETA acusa a forma em vez de devolver `not_run` mudo")
+  })
 })

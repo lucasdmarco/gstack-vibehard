@@ -6,7 +6,6 @@
   "auditedCommitSubject": "Merge pull request #59 from SDGLBL/codex/add-base-embed-example",
   "license": "MIT",
   "licenseFile": "./LICENSE",
-  "licenseSha256": "sha256:247619161a610ee98dbaa2337da2d2d64e84ff33d946e79a7c93ab9335cdebb1",
   "mirroredByThisSession": true,
   "mirroredAt": "2026-07-23",
   "mirrorMethod": "git clone --filter=blob:none (shallow, read-only, no hooks executed) + git fetch --depth=1 origin <auditedCommit> + git checkout -f FETCH_HEAD",
@@ -17,5 +16,66 @@
       "defuddle/SKILL.md: sinal REAL de 'install' (linha 10: 'npm install -g defuddle') -- nao vendorizado nesta sprint",
       "obsidian-bases/references/FUNCTIONS_REFERENCE.md e defuddle/SKILL.md: falso-positivo verificado do classificador de 'destructive' (regex `format\\s` casa a palavra 'Format' em tabela de referencia de API / cabecalho de tabela markdown, nao um comando de formatacao de disco -- verificado manualmente linha a linha)"
     ]
-  }
+  },
+  "hashAlgorithm": "sha256",
+  "hashVersion": "gstack.vendor-hash.v1",
+  "hashNote": "sourceHash e a identidade CANONICA da fonte: UTF-8, sem BOM, EOL LF, hasheado DEPOIS da canonizacao. Nao depende de `core.autocrlf`, locale nem SO. `licenseSha256` guardava o hash do CHECKOUT WINDOWS (CRLF, 1098 bytes) e divergia no Linux (LF, 1077 bytes) sem ninguem ter tocado no arquivo -- por isso foi substituido. `packageHash` NAO mora aqui: ele e dos bytes extraidos de um tarball especifico, e se prova contra o pacote, nao contra o worktree.",
+  "licenseSourceHash": "sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567",
+  "files": [
+    {
+      "path": "LICENSE",
+      "type": "text",
+      "sourceHash": "sha256:64c64d48361edfe8610016441bf593256ea9b67f133b00f47c55aa29ee878567"
+    },
+    {
+      "path": "NOTICE",
+      "type": "text",
+      "sourceHash": "sha256:12e3e1eb8aab437d38119fd6106b84e989049b0a4902de5e02ad778c94b275df"
+    },
+    {
+      "path": "skills/json-canvas/SKILL.md",
+      "type": "text",
+      "sourceHash": "sha256:97d1ae0728955c4203922753d5656890e5e4dd371b8306ea11884f9b510f1b85"
+    },
+    {
+      "path": "skills/json-canvas/references/EXAMPLES.md",
+      "type": "text",
+      "sourceHash": "sha256:f5ce15a4b74643122396265e8c37c828874a4005794de2aee7030662968768eb"
+    },
+    {
+      "path": "skills/obsidian-bases/SKILL.md",
+      "type": "text",
+      "sourceHash": "sha256:c0037f20926c7d8591cdd040365e4c0e4c0c4146386a506f28f241faee9a27d9"
+    },
+    {
+      "path": "skills/obsidian-bases/references/FUNCTIONS_REFERENCE.md",
+      "type": "text",
+      "sourceHash": "sha256:208fd63aead9bca1975626fea52605e6ab9434dc0529d923feb36b18b8877d3b"
+    },
+    {
+      "path": "skills/obsidian-cli/SKILL.md",
+      "type": "text",
+      "sourceHash": "sha256:b54257cdc0e5d04488b35b0c797bfe427b24359f0848d3c73924dcacf8da6358"
+    },
+    {
+      "path": "skills/obsidian-markdown/SKILL.md",
+      "type": "text",
+      "sourceHash": "sha256:7ad72e1f0a9081ed325e76b6402ad5de50a00e63e2341fd403a92f147234a007"
+    },
+    {
+      "path": "skills/obsidian-markdown/references/CALLOUTS.md",
+      "type": "text",
+      "sourceHash": "sha256:9912ec2e3f8711f65b8ceb82cc19cbffc5e6f8ccf2ab627e18926c522c383d8b"
+    },
+    {
+      "path": "skills/obsidian-markdown/references/EMBEDS.md",
+      "type": "text",
+      "sourceHash": "sha256:63b6205507e28fb58cf200bc348a2b139e50ae739743e2e6316732148973cb7a"
+    },
+    {
+      "path": "skills/obsidian-markdown/references/PROPERTIES.md",
+      "type": "text",
+      "sourceHash": "sha256:392953b5838c3ab3df135b5a914f100ae7b95e4501b6a2e5c8dc63da3ac7558b"
+    }
+  ]
 }
