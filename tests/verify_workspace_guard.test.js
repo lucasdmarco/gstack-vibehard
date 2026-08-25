@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { mkdtempSync, writeFileSync, rmSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -24,7 +24,12 @@ const git = (args, cwd) => execFileSync("git", args, { cwd, stdio: ["ignore", "p
  */
 
 function projeto({ comGit = true } = {}) {
-  const cwd = mkdtempSync(path.join(tmpdir(), "gstack-wsg-"))
+  // Caminho REAL: no macOS `tmpdir()` e `/var/folders/...`, symlink para
+  // `/private/var/folders/...`, e o git resolve o toplevel para o real. Comparar
+  // arvores por caminhos de lados diferentes do symlink faz a mudanca passar
+  // despercebida -- o veredito saia `ready_with_warnings` em vez de
+  // `inconclusive`.
+  const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), "gstack-wsg-")))
   writeFileSync(path.join(cwd, "AGENTS.md"), "# Regras do projeto\n")
   if (!comGit) return cwd
   git(["init", "-q"], cwd)

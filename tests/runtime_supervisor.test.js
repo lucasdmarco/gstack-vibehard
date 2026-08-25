@@ -77,8 +77,13 @@ test("stopAll: mata cada pid; lida com no-pid e processo já encerrado", async (
   const calls = []
   // taskkill de pid inexistente sai com erro; ESRCH-like ⇒ status tipado already_gone (S45.1).
   const exec = (file, args) => { if (args.includes("999")) throw Object.assign(new Error("not found"), { code: "ESRCH" }); calls.push([file, ...args].join(" ")) }
+  // `isAlive` INJETADO. Sem isto a probe cai no default `process.kill(pid, 0)`, e
+  // no macOS/Linux os PIDs 123 e 999 sao processos REAIS do sistema: a probe
+  // responde "vivo" e o status vira `still_alive`. O teste media a tabela de
+  // processos do runner, nao o supervisor. No Windows passava por acidente --
+  // aqueles PIDs nao existem la.
   const r = stopAll([{ name: "web", pid: 123 }, { name: "x", pid: null }, { name: "gone", pid: 999 }],
-    { exec, platform: "win32", force: true })
+    { exec, platform: "win32", force: true, isAlive: () => false })
   assert.equal(r[0].status, "stopped")
   assert.equal(r[1].status, "no_pid")
   assert.equal(r[2].status, "already_gone")
