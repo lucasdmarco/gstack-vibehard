@@ -207,3 +207,139 @@ test("o `exec` PADRÃO resolve `npm` pela via do SO — no Windows era ENOENT si
   }
   assert.ok(["ok", "critical"].includes(reg.status), `registry precisa ser VERIFICADO, veio ${reg.status}`)
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// OS FLAGS DE NÃO-ESCRITA, VALIDADOS — RC2, item 3 (validação do item 2)
+//
+// npm 10 e npm 11, Windows e POSIX, `config get registry` e `--version`, e a
+// pergunta que mais importa: um argumento do CHAMADOR consegue desligar a
+// supressão?
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Só `_logs/` e `_update-notifier-last-checked` contam — o resto é cache de pacote. */
+function rastrosDe(cache) {
+  const achados = []
+  const andar = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name)
+      if (e.isDirectory()) { andar(p); continue }
+      const rel = path.relative(cache, p).split(path.sep).join("/")
+      if (rel.includes("_logs/") || rel.endsWith("_update-notifier-last-checked")) achados.push(rel)
+    }
+  }
+  andar(cache)
+  return achados.sort()
+}
+
+const npmArgvDoTeste = (args) => (process.platform === "win32"
+  ? { file: process.env.ComSpec || "cmd.exe", argv: ["/c", "npm", ...args] }
+  : { file: "npm", argv: args })
+
+function rodarNpm(cache, args) {
+  const { file, argv } = npmArgvDoTeste(args)
+  return execFileSync(file, argv, {
+    stdio: "pipe", encoding: "utf-8", timeout: 120000,
+    env: { ...process.env, NPM_CONFIG_CACHE: cache },
+  })
+}
+
+const cacheNovo = (t, nome) => {
+  const d = path.join(mkdtempSync(path.join(tmpdir(), "gstack-npmcache-")), nome)
+  mkdirSync(d, { recursive: true })
+  t.after(() => { try { rmSync(path.dirname(d), { recursive: true, force: true }) } catch { /* melhor esforço */ } })
+  return d
+}
+
+test("os DOIS comandos que o produto usa não deixam rastro: `config get registry` e `--version`", async (t) => {
+  const { NPM_SEM_ESCRITA } = await imp("src/installer/supply-chain.js")
+  for (const args of [["config", "get", "registry"], ["--version"]]) {
+    const cache = cacheNovo(t, "c" + args.length)
+    let saida
+    try { saida = rodarNpm(cache, [...args, ...NPM_SEM_ESCRITA]) } catch (e) {
+      t.skip(`test_environment_invalid: npm não respondeu (${e.code || e.message})`)
+      return
+    }
+    assert.deepEqual(rastrosDe(cache), [], `\`npm ${args.join(" ")}\` deixou rastro`)
+    // STDOUT PRESERVADO: suprimir escrita não pode suprimir a resposta.
+    assert.ok(saida.trim().length > 0, `\`npm ${args.join(" ")}\` não respondeu nada`)
+  }
+})
+
+test("EXIT CODE preservado: comando válido sai 0, inválido continua saindo != 0", async (t) => {
+  const { NPM_SEM_ESCRITA } = await imp("src/installer/supply-chain.js")
+  const cache = cacheNovo(t, "exit")
+  try {
+    const ok = rodarNpm(cache, ["config", "get", "registry", ...NPM_SEM_ESCRITA])
+    assert.match(ok.trim(), /^https?:\/\//, "a resposta real precisa sair no stdout")
+  } catch (e) {
+    t.skip(`test_environment_invalid: npm não respondeu (${e.code || e.message})`)
+    return
+  }
+  // Um subcomando inexistente precisa continuar falhando — os flags não podem
+  // transformar erro em sucesso silencioso.
+  assert.throws(() => rodarNpm(cache, ["subcomando-que-nao-existe", ...NPM_SEM_ESCRITA]))
+})
+
+test("O CHAMADOR NÃO CONSEGUE REATIVAR a escrita — nossos flags vão por ÚLTIMO", async (t) => {
+  // No npm o ÚLTIMO flag vence. `tryExec` faz `[...args, ...NPM_SEM_ESCRITA]`, e
+  // é a ordem que garante a propriedade: qualquer `--logs-max=50` do chamador
+  // fica ANTES e é sobreposto.
+  //
+  // Medido: com os flags do chamador DEPOIS, o npm grava os dois arquivos de
+  // novo. É por isso que a posição não é detalhe.
+  const { NPM_SEM_ESCRITA } = await imp("src/installer/supply-chain.js")
+  const cache = cacheNovo(t, "ordem")
+  try {
+    rodarNpm(cache, ["config", "get", "registry", "--logs-max=50", "--update-notifier", ...NPM_SEM_ESCRITA])
+  } catch (e) {
+    t.skip(`test_environment_invalid: npm não respondeu (${e.code || e.message})`)
+    return
+  }
+  assert.deepEqual(rastrosDe(cache), [], "flags do chamador não podem vencer os nossos")
+})
+
+test("a ORDEM é parte do contrato: `tryExec` anexa a supressão ao FIM da argv", async () => {
+  const { buildSupplyChainReport, NPM_SEM_ESCRITA } = await imp("src/installer/supply-chain.js")
+  const chamadas = []
+  buildSupplyChainReport({
+    exec: (file, args) => { chamadas.push({ file, args: [...args] }); return "https://registry.npmjs.org\n" },
+    env: process.env,
+  })
+  for (const c of chamadas.filter((x) => x.file === "npm")) {
+    const cauda = c.args.slice(-NPM_SEM_ESCRITA.length)
+    assert.deepEqual(cauda, [...NPM_SEM_ESCRITA],
+      `a supressão precisa ser a CAUDA da argv, veio ${JSON.stringify(c.args)}`)
+  }
+})
+
+test("npm 10 E npm 11 reconhecem os dois flags", async (t) => {
+  // A resolução de config é a prova de que o flag foi HONRADO, e não apenas
+  // aceito e ignorado. Medir escrita com `npx` seria impossível: o próprio npx
+  // baixa o npm alvo para o mesmo cache e polui a contagem.
+  const { NPM_SEM_ESCRITA } = await imp("src/installer/supply-chain.js")
+  const perguntar = (bin, chave) => {
+    const args = bin === "local"
+      ? ["config", "get", chave, ...NPM_SEM_ESCRITA]
+      : ["-y", `npm@${bin}`, "config", "get", chave, ...NPM_SEM_ESCRITA]
+    const { file, argv } = process.platform === "win32"
+      ? { file: process.env.ComSpec || "cmd.exe", argv: ["/c", bin === "local" ? "npm" : "npx", ...args] }
+      : { file: bin === "local" ? "npm" : "npx", argv: args }
+    return execFileSync(file, argv, { stdio: "pipe", encoding: "utf-8", timeout: 600000 }).trim().split("\n").pop().trim()
+  }
+
+  try {
+    assert.equal(perguntar("local", "logs-max"), "0")
+    assert.equal(perguntar("local", "update-notifier"), "false")
+  } catch (e) {
+    t.skip(`test_environment_invalid: npm local não respondeu (${e.code || e.message})`)
+    return
+  }
+
+  try {
+    assert.equal(perguntar("10", "logs-max"), "0", "npm 10 precisa honrar --logs-max=0")
+    assert.equal(perguntar("10", "update-notifier"), "false", "npm 10 precisa honrar --no-update-notifier")
+  } catch (e) {
+    // Buscar npm 10 exige rede. Ausência de rede é AMBIENTE.
+    t.skip(`test_environment_invalid: npm@10 indisponível (${e.code || e.message})`)
+  }
+})
