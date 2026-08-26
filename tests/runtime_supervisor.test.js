@@ -286,3 +286,106 @@ test("waitPidsExit: timeout devolve os pids AINDA vivos (diagnóstico honesto)",
   })
   assert.deepEqual(pending, [555], "só o pid preso volta como pendente")
 })
+
+// ═══════════════════════════════════════════════════════════════════════════
+// A SONDA DE IDADE, e a distinção que eu tinha errado — RC2 Fase 3
+//
+// `ps -o etimes=` (segundos) é do procps do GNU/Linux; o `ps` do BSD/macOS não
+// o tem — lá o campo é `etime`, formatado. Tentando só o primeiro, o macOS
+// devolvia `null`.
+//
+// E `null` virava RECUSA: `identidadeDoContexto` chamava `identidadeObservada`
+// com idade nula, que responde `confere: false`, e a regra
+// `identidade_nao_confere` — que NÃO é por plataforma — disparava. Todo `stop`
+// no Windows e no macOS terminava em `skipped_foreign`, com o processo VIVO.
+// Medido no CI: os dois SOs, três shards.
+//
+// A distinção é a mesma que este PRD cobra em toda parte: não observar não é
+// observar e divergir.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const psFalso = (resposta) => (file, args) => {
+  if (args[1] === "etimes=") {
+    if (resposta.etimes === undefined) throw new Error("ps: illegal option -- etimes")
+    return resposta.etimes
+  }
+  if (resposta.etime === undefined) throw new Error("ps: sem etime")
+  return resposta.etime
+}
+
+test("LINUX: `etimes` em segundos é usado direto", async () => {
+  const { idadeDoProcessoSeg } = await imp(supMod)
+  assert.equal(idadeDoProcessoSeg(123, { platform: "linux", exec: psFalso({ etimes: "  4321\n" }) }), 4321)
+})
+
+test("macOS: sem `etimes`, cai no `etime` formatado e converte", async () => {
+  const { idadeDoProcessoSeg } = await imp(supMod)
+  const idade = (etime) => idadeDoProcessoSeg(123, { platform: "darwin", exec: psFalso({ etime }) })
+  assert.equal(idade("01:30\n"), 90, "mm:ss")
+  assert.equal(idade("02:03:04\n"), 7384, "hh:mm:ss")
+  assert.equal(idade("1-00:00:10\n"), 86410, "dd-hh:mm:ss")
+})
+
+test("WINDOWS não é sondado — e a ausência é POR MEDIÇÃO, não por descuido", async () => {
+  // `wmic` foi REMOVIDO do Windows 11 (ENOENT) e
+  // `(Get-Process -Id N).StartTime` levou 10,5 SEGUNDOS numa única chamada.
+  // Sondar ali tornaria todo `stop` inutilizável.
+  const { idadeDoProcessoSeg } = await imp(supMod)
+  let chamou = false
+  const r = idadeDoProcessoSeg(123, { platform: "win32", exec: () => { chamou = true; return "1" } })
+  assert.equal(r, null)
+  assert.equal(chamou, false, "no Windows nem se tenta — o custo medido não compensa")
+})
+
+test("sonda ILEGÍVEL ou que falha devolve `null`, nunca um número inventado", async () => {
+  const { idadeDoProcessoSeg } = await imp(supMod)
+  for (const etime of ["lixo\n", "\n", "a:b\n"]) {
+    assert.equal(idadeDoProcessoSeg(1, { platform: "darwin", exec: psFalso({ etime }) }), null, `etime ${JSON.stringify(etime)}`)
+  }
+  assert.equal(idadeDoProcessoSeg(1, { platform: "linux", exec: () => { throw new Error("ENOENT") } }), null)
+})
+
+test("NÃO OBSERVAR não é OBSERVAR E DIVERGIR: sonda nula NÃO vira `skipped_foreign`", async () => {
+  // O defeito exato que o CI pegou. Com a sonda devolvendo `null`, o `stop`
+  // precisa cair na regra POR PLATAFORMA — dispensada no Windows, exigida em
+  // POSIX — e não na de identidade divergente.
+  const { stopAll } = await imp(supMod)
+  const svc = {
+    name: "web", pid: 4321, pgid: 4321, startedAt: new Date(Date.now() - 30_000).toISOString(),
+    command: "node x.js", runId: "r1", spawnedBy: MARCA_DO_SUPERVISOR,
+  }
+  const chamadas = []
+  const r = stopAll([svc], {
+    platform: "win32", runId: "r1", isAlive: () => false, force: true,
+    exec: (f, a) => chamadas.push([f, ...a].join(" ")),
+    getAgeSec: () => null,                       // a sonda não conseguiu observar
+  })
+  assert.equal(r[0].status, "stopped", `sonda nula virou ${r[0].status} — o processo ficaria vivo`)
+  assert.equal(chamadas.length, 1, "o sinal precisa ter saído")
+})
+
+test("CONTROLE NEGATIVO: em POSIX, sonda nula CONTINUA recusando — lá o sinal alcança o grupo", async () => {
+  const { stopAll } = await imp(supMod)
+  const svc = {
+    name: "web", pid: 4321, pgid: 4321, startedAt: new Date(Date.now() - 30_000).toISOString(),
+    command: "node x.js", runId: "r1", spawnedBy: MARCA_DO_SUPERVISOR,
+  }
+  const r = stopAll([svc], {
+    platform: "linux", runId: "r1", isAlive: () => true, kill: () => {}, getAgeSec: () => null,
+  })
+  assert.equal(r[0].status, "skipped_unverified", "sem observar, PID reutilizado passaria por dono")
+})
+
+test("CONTROLE NEGATIVO: idade que DIVERGE continua sendo `skipped_foreign`", async () => {
+  // O par do teste acima: observar e não bater é diagnóstico diferente de não
+  // observar, e os dois precisam continuar distintos.
+  const { stopAll } = await imp(supMod)
+  const svc = {
+    name: "web", pid: 4321, pgid: 4321, startedAt: new Date(Date.now() - 30_000).toISOString(),
+    command: "node x.js", runId: "r1", spawnedBy: MARCA_DO_SUPERVISOR,
+  }
+  const r = stopAll([svc], {
+    platform: "linux", runId: "r1", isAlive: () => true, kill: () => {}, getAgeSec: () => 99999,
+  })
+  assert.equal(r[0].status, "skipped_foreign")
+})

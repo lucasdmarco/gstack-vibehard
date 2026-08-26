@@ -367,11 +367,41 @@ const statusDaRecusa = (regra) => STATUS_DA_RECUSA[regra] || "skipped_unproven"
  */
 export function idadeDoProcessoSeg(pid, { platform = process.platform, exec = execFileSync } = {}) {
   if (platform === "win32") return null
+  // `etimes` (segundos) e do procps do GNU/Linux; o `ps` do BSD/macOS NAO o tem
+  // -- la o campo e `etime`, formatado. Tentar so o primeiro devolvia `null` no
+  // macOS, e `null` virava recusa: medido no CI, com `stop` deixando o processo
+  // vivo. As duas formas sao tentadas, nesta ordem.
+  const emSegundos = tentarPs(exec, pid, "etimes=", (t) => Number(t))
+  if (emSegundos !== null) return emSegundos
+  return tentarPs(exec, pid, "etime=", segundosDeEtime)
+}
+
+function tentarPs(exec, pid, campo, converter) {
   try {
-    const saida = String(exec("ps", ["-o", "etimes=", "-p", String(pid)], { encoding: "utf-8", timeout: 5000 }) || "").trim()
-    const n = Number(saida)
+    const saida = String(exec("ps", ["-o", campo, "-p", String(pid)], { encoding: "utf-8", timeout: 5000 }) || "").trim()
+    if (!saida) return null
+    const n = converter(saida)
     return Number.isFinite(n) && n >= 0 ? n : null
   } catch { return null }
+}
+
+/**
+ * `[[dd-]hh:]mm:ss` -> segundos. O formato do `etime` do BSD.
+ *
+ * Cada parte e opcional a partir da esquerda, e o dia vem separado por hifen --
+ * `2-03:04:05` sao dois dias, tres horas, quatro minutos e cinco segundos.
+ */
+function segundosDeEtime(texto) {
+  const [dias, resto] = texto.includes("-") ? texto.split("-") : ["0", texto]
+  const partes = resto.split(":").map(Number)
+  if (partes.some((n) => !Number.isFinite(n))) return NaN
+  // 3 partes = h:m:s; 2 = m:s; 1 = so segundos. A ultima nao aparece no `etime`
+  // real (o BSD sempre imprime `m:ss`), mas tratar o caso custa uma linha e
+  // evita que uma variacao de formato vire `NaN` -- que a porta leria como
+  // "nao observado" e recusaria o sinal.
+  const [h, m, sec] = { 3: partes, 2: [0, partes[0], partes[1]], 1: [0, 0, partes[0]] }[partes.length] || []
+  if (sec === undefined) return NaN
+  return Number(dias) * 86400 + h * 3600 + m * 60 + sec
 }
 
 /**
@@ -383,7 +413,16 @@ export function idadeDoProcessoSeg(pid, { platform = process.platform, exec = ex
  */
 function identidadeDoContexto(svc, ctx) {
   if (!ctx.getAgeSec) return null
-  return identidadeObservada(svc, { idadeSegundos: ctx.getAgeSec(svc.pid), agoraMs: ctx.now || Date.now() })
+  const idade = ctx.getAgeSec(svc.pid)
+  // NAO OBSERVAR NAO E OBSERVAR E DIVERGIR, e confundir os dois foi um defeito
+  // MEU que o CI pegou: com a sonda devolvendo `null`, `identidadeObservada`
+  // produzia `confere: false`, a regra `identidade_nao_confere` disparava (e ela
+  // NAO e por plataforma) e todo `stop` virava `skipped_foreign` no Windows e no
+  // macOS -- o processo ficava vivo. Ausencia de observacao devolve `null` e
+  // deixa a regra POR PLATAFORMA decidir: exigida em POSIX, dispensada onde o
+  // sinal nao alcanca grupo.
+  if (idade === null || idade === undefined) return null
+  return identidadeObservada(svc, { idadeSegundos: idade, agoraMs: ctx.now || Date.now() })
 }
 export function stopAll(state, opts = {}) {
   const kill = opts.kill || ((pid, sig) => process.kill(pid, sig))
