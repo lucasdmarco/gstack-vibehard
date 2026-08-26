@@ -145,6 +145,11 @@ function rodarArquivo(arquivo, { timeoutMs }) {
         durationMs: Date.now() - t0,
         childPid: filho.pid,
         ...contagens(saida),
+        // A SAIDA DO QUE FALHOU, no proprio recibo. Sem isto o shard dizia QUAL
+        // arquivo caiu e obrigava a REPRODUZIR para saber por que -- e reproduzir
+        // e mais caro justamente no caso que so acontece no CI. Cauda, nao tudo:
+        // o resumo do node vive no fim, e recibo nao pode virar despejo de log.
+        output: (code === 0 && !signal) ? null : saida.split("\n").slice(-60).join("\n"),
       })
     })
   })
@@ -361,7 +366,13 @@ async function main() {
   const { resultados, estado } = await rodarShard({
     arquivos: meu.files,
     concorrencia: Number(arg("--concurrency", "2")),
-    onEvento: (e) => { if (e.tipo === "fim") process.stderr.write(`  ${e.resultado.exitCode === 0 && !e.resultado.signal ? "ok " : "XX "} ${e.arquivo} (${e.resultado.durationMs}ms)\n`) },
+    onEvento: (e) => {
+      if (e.tipo !== "fim") return
+      const r = e.resultado
+      const bom = r.exitCode === 0 && !r.signal
+      process.stderr.write(`  ${bom ? "ok " : "XX "} ${e.arquivo} (${r.durationMs}ms)${r.signal ? ` sinal=${r.signal}` : ""}\n`)
+      if (!bom && r.output) process.stderr.write(r.output.split("\n").map((l) => `      | ${l}`).join("\n") + "\n")
+    },
   })
 
   const recibo = construirRecibo({ shard, total, arquivos: meu.files, resultados, estado, listHash: manifest.listHash })
