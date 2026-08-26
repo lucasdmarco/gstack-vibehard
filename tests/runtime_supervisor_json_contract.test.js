@@ -7,6 +7,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { cleanupTmp } from "./helpers/tmp.js"
 import { evaluateJsonRun } from "./helpers/json-purity.js"
+import { execFileSync } from "node:child_process"
 
 /**
  * CONSUMIDORES REAIS de `dev --json` e `stop --json`.
@@ -134,6 +135,55 @@ function subirServico(c) {
 
 const vivo = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
+/**
+ * ESTAR MORTO NÃO É O MESMO QUE TER SIDO COLHIDO.
+ *
+ * Em POSIX, `kill(pid, 0)` responde SUCESSO para um processo ZUMBI — encerrado,
+ * mas ainda não reapeado pelo pai. O serviço deste cenário é `detached`, então
+ * quando o `dev` sai ele é reparentado ao init, e o intervalo até a colheita é
+ * do SISTEMA, não do produto.
+ *
+ * Medido no macOS do CI: `stop` reportava `status: "stopped"` e `stillAlive: []`
+ * — a própria probe do produto via o processo morto — e o `vivo(pid)` do teste,
+ * chamado no instante seguinte, respondia `true`. Duas leituras corretas de
+ * coisas diferentes.
+ *
+ * O contrato do §2.1 continua inteiro: o teto é EXPLÍCITO e estourar continua
+ * sendo FALHA FUNCIONAL. O que muda é não confundir "ainda não foi colhido" com
+ * "continua rodando".
+ */
+const TETO_DE_COLHEITA_MS = 5000
+
+function estadoDoProcesso(pid) {
+  if (process.platform === "win32") return vivo(pid) ? "vivo" : "ausente"
+  return estadoPosix(pid)
+}
+
+/** `Z` e zumbi no BSD e no Linux: encerrado, esperando colheita. */
+function estadoPosix(pid) {
+  const st = statDoPs(pid)
+  if (st === null) return "ausente"
+  return st.startsWith("Z") ? "zumbi" : `vivo (${st})`
+}
+
+function statDoPs(pid) {
+  try {
+    const saida = String(execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf-8", timeout: 5000 }) || "").trim()
+    return saida || null
+  } catch { return null }
+}
+
+/** Espera o processo SUMIR de verdade, distinguindo zumbi de vivo. */
+async function esperarMorte(pid) {
+  const t0 = performance.now()
+  while (performance.now() - t0 <= TETO_DE_COLHEITA_MS) {
+    const estado = estadoDoProcesso(pid)
+    if (estado === "ausente" || estado === "zumbi") return { morto: true, estado }
+    await new Promise((r) => setTimeout(r, 25))
+  }
+  return { morto: false, estado: estadoDoProcesso(pid) }
+}
+
 // ── Consumidor 1: `dev --json` ─────────────────────────────────────────────
 
 test("`dev --json`: documento puro, com o serviço do cenário e PID próprio", (t) => {
@@ -188,13 +238,16 @@ test("`stop --json`: encerra SOMENTE os PIDs do cenário, e reporta quais", (t) 
   assert.equal(p.exitCode, 0)
 })
 
-test("EFEITO SEMÂNTICO: o processo do cenário está de fato morto depois do `stop`", (t) => {
+test("EFEITO SEMÂNTICO: o processo do cenário está de fato morto depois do `stop`", async (t) => {
   const c = cenario(t)
   const pid = subirServico(c).services[0].pid
   assert.equal(vivo(pid), true, "test_environment_invalid: o serviço não chegou a subir")
 
-  payloadDe(c, ["stop", "--json"], "stop --json")
-  assert.equal(vivo(pid), false, "`stop` precisa encerrar de verdade, não só reescrever o state")
+  const p = payloadDe(c, ["stop", "--json"], "stop --json")
+  const morte = await esperarMorte(pid)
+  assert.equal(morte.morto, true,
+    `\`stop\` precisa encerrar de verdade, não só reescrever o state — pid ${pid} ainda `
+    + `${morte.estado} após ${TETO_DE_COLHEITA_MS}ms; stop reportou ${JSON.stringify(p.stopped || p)}`)
 })
 
 test("`stop --json` sem nada rodando: documento vazio, não prosa", (t) => {

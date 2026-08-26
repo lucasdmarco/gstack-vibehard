@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtemp, rm, writeFile, mkdir, readFile, readdir, rename } from "node:fs/promises"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -102,6 +102,14 @@ async function waitForDown(url, tries = 20) {
   return false
 }
 
+/** O state do serviço depois do `stop`, ou o motivo de não ter sido possível ler. */
+function estadoAposStop(dir) {
+  try {
+    const p = path.join(dir, ".gstack", "runtime", "web.json")
+    return existsSync(p) ? readFileSync(p, "utf-8").slice(0, 400) : "(state removido — `stop` limpou)"
+  } catch (e) { return `(ilegível: ${e.code || e.message})` }
+}
+
 test("e2e: dev sobe um serviço real (sobrevive ao launcher) e stop o mata", async () => {
   const { devCommand, stopCommand } = await import(`${pathToFileURL(cmdMod)}?t=${Date.now()}`)
   const dir = await mkdtemp(path.join(tmpdir(), "gstack-e2e-"))
@@ -133,11 +141,17 @@ test("e2e: dev sobe um serviço real (sobrevive ao launcher) e stop o mata", asy
     const status = await waitForUp(`http://127.0.0.1:${realPort}/`)
     assert.equal(status, 200, "serviço respondendo após o dev sair (sobreviveu ao launcher)")
 
-    await stopCommand([], { cwd: dir })
+    const resultadoDoStop = await stopCommand([], { cwd: dir })
 
     // após o stop a porta deve cair
     const down = await waitForDown(`http://127.0.0.1:${realPort}/`)
-    assert.equal(down, true, "porta liberada após o stop (árvore morta)")
+    // DIAGNOSTICO JUNTO DO VEREDITO. `down: false` sozinho diz que a porta
+    // continua respondendo e nao diz POR QUE -- se o `stop` recusou (e com qual
+    // regra), se matou e o processo sobreviveu, ou se nem chegou a tentar. No
+    // macOS do CI este caso falhava sem nada disso, e cada volta custava uma run.
+    assert.equal(down, true,
+      "porta liberada após o stop (árvore morta) — stop devolveu "
+      + `${JSON.stringify(resultadoDoStop)}; state após o stop: ${estadoAposStop(dir)}`)
   } finally {
     await cleanupProject(dir, stopCommand)
   }
