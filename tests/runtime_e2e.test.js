@@ -1,27 +1,18 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile, mkdir, readFile, readdir, rename } from "node:fs/promises"
+import { mkdtemp, writeFile, mkdir, readFile, readdir, rename } from "node:fs/promises"
 import { existsSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { execFileSync } from "node:child_process"
 import { readAllState, isAlive, waitPidsExit } from "../src/runtime/supervisor.js"
+import { rmComBackoff } from "./helpers/tmp.js"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
 const cmdMod = path.join(repoRoot, "src", "commands", "runtime-supervisor.js")
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-/** rm recursivo com retry/backoff próprio; retorna o último erro (null = sucesso). */
-async function rmWithBackoff(dir, attempts = 8) {
-  let lastErr = null
-  for (let i = 0; i < attempts; i++) {
-    try { await rm(dir, { recursive: true, force: true, maxRetries: 3 }); return null }
-    catch (e) { lastErr = e; await sleep(200 * (i + 1)) }
-  }
-  return lastErr
-}
 
 /**
  * Espera DETERMINÍSTICA de liberação do DIRETÓRIO inteiro (Windows): renomear um
@@ -61,7 +52,7 @@ async function cleanupProject(dir, stopCommand) {
   try { await stopCommand([], { cwd: dir }) } catch { /* idempotente */ }
   const stillAlive = await waitPidsExit(pids, { timeoutMs: 8000 }).catch(() => [])
   await waitDirRenameable(dir)
-  const lastErr = await rmWithBackoff(dir)
+  const lastErr = await rmComBackoff(dir)
   if (!lastErr) return
   // Diagnóstico completo — sem isso o CI só mostra "EBUSY: <dir>".
   const leftover = await readdir(path.join(dir, ".gstack", "runtime", "logs")).catch(() => [])

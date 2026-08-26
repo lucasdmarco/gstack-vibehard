@@ -1,4 +1,5 @@
 import { rmSync } from "node:fs"
+import { rm } from "node:fs/promises"
 
 /**
  * PRD51 S51.8.2b — limpeza de tmpdir BEST-EFFORT nos testes que spawnam
@@ -35,4 +36,41 @@ export function cleanupTmp(dir) {
     leakedTmpDirs.push({ dir, code: e?.code || "unknown" })
     return false
   }
+}
+
+const espere = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * A versao ASSINCRONA, com backoff crescente e erro DEVOLVIDO.
+ *
+ * Nasceu dentro de `runtime_e2e.test.js` e subiu para ca por um motivo que vale
+ * registrar: o guard "nenhum teste que spawna subprocess volta a apagar tmpdir
+ * com rmSync cru" nunca tinha pego aquele arquivo -- ele spawna processo de
+ * verdade (via `devCommand`), mas nao continha os TOKENS que o guard procura
+ * (`execFileSync`/`spawnSync`/`spawn(`). Bastou um `import` novo para o ponto
+ * cego aparecer.
+ *
+ * A resposta certa nao era afrouxar o guard: era parar de ter duas limpezas. Ela
+ * e mais forte que `cleanupTmp` -- oito tentativas com espera crescente, contra
+ * o `maxRetries` de uma chamada so -- e por isso quem spawna processo deve usar
+ * ESTA.
+ *
+ * DEVOLVE o ultimo erro (`null` = sucesso) em vez de registrar e seguir: quem
+ * limpa depois de subir processo real precisa do codigo do erro para dizer QUAL
+ * pid ou QUAL log ficou preso. Resíduo silencioso vira EBUSY no proximo teste,
+ * noutro arquivo, e a culpa cai em quem nao tem nada com isso.
+ */
+export async function rmComBackoff(dir, attempts = 8) {
+  let lastErr = null
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+      return null
+    } catch (e) {
+      lastErr = e
+      await espere(200 * (i + 1))
+    }
+  }
+  if (lastErr) leakedTmpDirs.push({ dir, code: lastErr.code || "unknown" })
+  return lastErr
 }
