@@ -4,6 +4,7 @@ import { allocatePort } from "./ports.js"
 import { stripBom } from "../util/json.js"
 import { ensureRoutedChildEnv } from "../tools/headroom-policy.js"
 import { autorizacaoDeSinal, identidadeObservada } from "./signal-authorization.js"
+import { execFileSync } from "child_process"
 
 /**
  * Supervisor de runtime (PRD 12 PR4): consome o Runtime Manifest V2 e sobe/derruba
@@ -351,6 +352,29 @@ const STATUS_DA_RECUSA = Object.freeze({
 const statusDaRecusa = (regra) => STATUS_DA_RECUSA[regra] || "skipped_unproven"
 
 /**
+ * A IDADE REAL de um processo, em segundos — sonda POSIX.
+ *
+ * `ps -o etimes= -p <pid>` devolve os segundos desde o inicio do processo, e
+ * custa milissegundos. E o que torna a observacao de identidade exigivel em
+ * POSIX sem tornar o `stop` lento.
+ *
+ * NO WINDOWS DEVOLVE `null`, e por medicao: `wmic` foi REMOVIDO do Windows 11
+ * (ENOENT) e `(Get-Process -Id N).StartTime` levou 10,5 SEGUNDOS numa unica
+ * chamada. A porta, por isso, so exige observacao onde o sinal alcanca o GRUPO.
+ *
+ * Falha na sonda devolve `null`, e `null` NAO e "confere": e ausencia de
+ * observacao, que a porta trata como recusa em POSIX.
+ */
+export function idadeDoProcessoSeg(pid, { platform = process.platform, exec = execFileSync } = {}) {
+  if (platform === "win32") return null
+  try {
+    const saida = String(exec("ps", ["-o", "etimes=", "-p", String(pid)], { encoding: "utf-8", timeout: 5000 }) || "").trim()
+    const n = Number(saida)
+    return Number.isFinite(n) && n >= 0 ? n : null
+  } catch { return null }
+}
+
+/**
  * A identidade observada, derivada do `getAgeSec` que o supervisor ja injetava.
  *
  * Sem `getAgeSec` nao ha observacao, e a porta recusa -- e essa recusa e o
@@ -370,7 +394,9 @@ export function stopAll(state, opts = {}) {
     force: opts.force === true,
     // A probe de liveness (default: process.kill(pid,0)) é a autoridade do status.
     isAlive: opts.isAlive || ((pid) => isAlive(pid, { kill })),
-    getAgeSec: opts.getAgeSec,
+    // Sem sonda injetada, USA A REAL: sem observacao a porta recusa em POSIX,
+    // e o `stop` de producao nunca passava `getAgeSec`.
+    getAgeSec: opts.getAgeSec || ((pid) => idadeDoProcessoSeg(pid, { platform: opts.platform || process.platform })),
     now: opts.now,
     platform: opts.platform || process.platform,
     // RC2 Fase 1: o que a porta de autorizacao cobra. `runId` diz de QUAL

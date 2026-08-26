@@ -131,11 +131,21 @@ const TETO_DE_LIBERACAO_MS = 5000
 
 const espere = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** Tenta até dar certo ou estourar o teto. Devolve o atraso observado, ou -1. */
+/**
+ * Tenta até dar certo ou estourar o teto. Devolve o atraso observado, ou -1.
+ *
+ * RELOGIO MONOTONICO (`performance.now`), nao `Date.now`: acerto de relogio,
+ * horario de verao ou sincronizacao NTP durante a espera fariam o prazo encolher
+ * ou esticar, e um teto que depende da hora da parede nao e prazo contratual.
+ *
+ * NAO E SLEEP FIXO: o intervalo entre tentativas e curto e o que decide e a
+ * CONDICAO. Estourar o teto continua sendo FALHA FUNCIONAL -- liberar recurso
+ * dentro do prazo e contrato do §2.1, e nao expectativa otimista.
+ */
 async function atrasoAte(tentar, tetoMs = TETO_DE_LIBERACAO_MS) {
-  const t0 = Date.now()
-  while (Date.now() - t0 <= tetoMs) {
-    if (await tentar()) return Date.now() - t0
+  const t0 = performance.now()
+  while (performance.now() - t0 <= tetoMs) {
+    if (await tentar()) return Math.round(performance.now() - t0)
     await espere(20)
   }
   return -1
@@ -154,13 +164,41 @@ const atrasoAteRemover = (dir) => atrasoAte(() => {
  * spawnar. Registro sem prova e recusado antes de qualquer sinal (RC2 Fase 1) --
  * e essa recusa e o comportamento correto, nao um obstaculo do teste.
  */
-const RUN_ID_DAS_PROVAS = "prova-lifecycle"
-const pararPelaEscada = (pid, nascidoEm = new Date().toISOString()) => stopAllPhased(
+/**
+ * O `runId` E DO CENARIO, nao do arquivo.
+ *
+ * Um identificador unico por servico criado garante que a parada so alcance o
+ * que AQUELE ciclo criou. Com um runId compartilhado, dois cenarios concorrentes
+ * declarariam a mesma execucao -- e a porta de autorizacao, que existe para
+ * impedir exatamente isso, deixaria de distingui-los.
+ */
+let CENARIOS = 0
+const novoRunId = () => `prova-lifecycle-${process.pid}-${++CENARIOS}`
+
+const pararPelaEscada = (pid, nascidoEm = new Date().toISOString(), runId = novoRunId()) => stopAllPhased(
   [{
     name: "web", pid, pgid: pid, startedAt: nascidoEm, command: "node servidor.js",
-    runId: RUN_ID_DAS_PROVAS, spawnedBy: MARCA_DO_SUPERVISOR,
+    runId, spawnedBy: MARCA_DO_SUPERVISOR,
   }],
-  { exec: execReal, forceTimeoutMs: 8000, runId: RUN_ID_DAS_PROVAS },
+  {
+    // `exec` SO NO WINDOWS, e a assimetria e do produto, nao do teste.
+    //
+    // `supervisor.js` documenta: em POSIX o caminho e o NATIVO
+    // (`process.kill(-pid, …)`), porque o binario `kill` do util-linux sai 0 SEM
+    // matar quando recebe `-<pid>`. Passando `exec` aqui, o POSIX ia pelo binario:
+    // o processo nao morria, cada fase esperava o timeout inteiro e os 20 ciclos
+    // da PROVA 8 levavam 244s no Ubuntu -- medido no CI shardado -- terminando em
+    // falha. No Windows o `exec` e obrigatorio: e o `taskkill` que encerra a arvore.
+    exec: éWindows ? execReal : undefined,
+    forceTimeoutMs: 8000,
+    runId,
+    // A IDENTIDADE OBSERVADA, exigida em POSIX pela porta da Fase 1. O processo
+    // acabou de nascer neste cenario, entao a idade real e ~0 e bate com o
+    // `startedAt` que o proprio teste gravou. Sem isto, o POSIX recusaria o
+    // sinal com `identidade_nao_observada` -- corretamente, porque PID
+    // reutilizado tem a mesma aparencia de PID nosso.
+    getAgeSec: () => 0,
+  },
 )
 
 // ── A precondição: o serviço realmente segura o que a prova vai cobrar ──────
@@ -261,14 +299,25 @@ test("PROVA 8 (parcial: Windows normal): 20 ciclos, zero residual", { timeout: 3
       const r = await pararPelaEscada(s.pid)
       escaladas.push(r.escalated.length)
 
-      if (vivo(s.pid)) { residuais.push({ ciclo: i, pid: s.pid }); matarSemDo(s.pid) }
-      if ((await atrasoAte(() => isPortFree(porta))) === -1) residuais.push({ ciclo: i, portaPresa: porta })
+      // SO O PID DESTE CENARIO. Nunca enumerar processos Node da maquina: num
+      // runner de CI ha dezenas, e nenhum deles diz nada sobre este produto.
+      if (vivo(s.pid)) { residuais.push({ ciclo: i, pid: s.pid, escalado: r.escalated.length, ultimoEvento: "processo vivo apos a escada" }); matarSemDo(s.pid) }
+      if ((await atrasoAte(() => isPortFree(porta))) === -1) {
+        residuais.push({ ciclo: i, portaPresa: porta, pid: s.pid, cwd: ciclo, log: s.logPath, ultimoEvento: `porta presa apos ${TETO_DE_LIBERACAO_MS}ms` })
+      }
       // Remover o cwd é a prova 3 repetida: se um handle vazar num ciclo só,
       // é aqui que ele aparece.
-      if ((await atrasoAteRemover(ciclo)) === -1) residuais.push({ ciclo: i, cwdNaoRemovido: true })
+      if ((await atrasoAteRemover(ciclo)) === -1) {
+        residuais.push({ ciclo: i, cwdNaoRemovido: ciclo, pid: s.pid, log: s.logPath, ultimoEvento: `cwd preso apos ${TETO_DE_LIBERACAO_MS}ms` })
+      }
     }
 
-    assert.deepEqual(residuais, [], `resíduo em ${residuais.length} de ${CICLOS} ciclos`)
+    // O ESTADO INTEIRO na mensagem: ciclo, pid, porta, cwd, log e ultimo evento.
+    // Um `deepEqual` vazio sem contexto obriga a proxima pessoa a reproduzir
+    // para descobrir o que aconteceu -- e isto falha sob carga, que e quando
+    // reproduzir e mais caro.
+    assert.deepEqual(residuais, [],
+      `resíduo em ${residuais.length} de ${CICLOS} ciclos: ${JSON.stringify(residuais, null, 2)}`)
     assert.deepEqual(escaladas, new Array(CICLOS).fill(0),
       "no Windows não há fase graciosa, então nada pode aparecer como ESCALADO")
   } finally { cleanupTmp(dir) }
@@ -307,7 +356,7 @@ test("PROVA 7: processo sem registro é INVISÍVEL ao stop — o defeito, reprod
     pid = s.pid
 
     // A escada só alcança quem o state nomeia. Com state vazio, não há o que parar.
-    const r = await stopAllPhased([], { exec: execReal })
+    const r = await stopAllPhased([], { exec: éWindows ? execReal : undefined })
     assert.deepEqual(r.results, [], "sem registro, o stop não tem alvo")
     assert.equal(vivo(pid), true, "e o processo continua vivo — este É o vazamento")
   } finally { matarSemDo(pid); cleanupTmp(dir) }
