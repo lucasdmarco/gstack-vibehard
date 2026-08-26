@@ -8,7 +8,7 @@ import { routeDefaultOn } from "../tools/headroom-policy.js"
 import { readProjectMarker } from "../project/identity.js"
 import {
   planStart, stopAll, stopAllPhased, stopOutcome, pollReadiness, killTreeCommand, isAlive, waitPidsExit,
-  writeServiceState, readAllState, clearState, logsDir,
+  writeServiceState, readAllState, clearState, logsDir, idadeDoProcessoSeg,
 } from "../runtime/supervisor.js"
 import { resolveSecrets } from "../secrets/broker.js"
 import { section, success, warn, error, info } from "../cli/index.js"
@@ -357,7 +357,7 @@ export async function devCommand(args = [], opts = {}) {
 /**
  * Idade real do processo em SEGUNDOS (tz-free) — para validar o DONO do PID antes
  * de matar. Windows: elapsed via Get-Process (subtração local, sem fuso). POSIX:
- * `ps -o etimes=`. Qualquer falha → null (stopAll procede, fallback honesto).
+ * sonda por plataforma. Qualquer falha → null (a porta decide o que fazer com isso).
  */
 const finiteOrNull = (v) => (Number.isFinite(v) ? v : null)
 // Windows: elapsed via Get-Process (subtração local, sem fuso).
@@ -367,15 +367,34 @@ function procAgeWin(id) {
     { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
   return finiteOrNull(parseInt(String(out).trim(), 10))
 }
-// POSIX: `ps -o etimes=`.
-function procAgePosix(id) {
-  const out = execFileSync("ps", ["-o", "etimes=", "-p", String(id)], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 })
-  return finiteOrNull(parseInt(String(out).trim(), 10))
-}
+/**
+ * POSIX: DELEGA para a sonda unica do supervisor. Havia duas.
+ *
+ * Esta camada tinha um `procAgePosix` proprio que chamava `ps -o etimes=` e mais
+ * nada. `etimes` (segundos, ja convertidos) e do procps do GNU/Linux; o `ps` do
+ * BSD -- e portanto o do macOS -- so tem `etime`, formatado. Onde `etimes` nao
+ * existe, o `ps` sai com erro, o `catch` devolve `null`, e ai comeca o estrago:
+ * `identidadeDoContexto` nao observa identidade nenhuma, a regra POSIX
+ * `identidade_nao_observada` dispara e o `stop` RECUSA o sinal. O processo fica
+ * VIVO, servindo a porta, com o produto reportando que nao pode agir.
+ *
+ * `idadeDoProcessoSeg` -- que ja existia no supervisor e ja tentava `etimes` e
+ * caia no `etime` formatado -- era CODIGO MORTO em producao: o supervisor so a
+ * usa como default de `getAgeSec`, e esta camada sempre injetava a sua propria,
+ * que vencia. Duas sondas para a mesma pergunta, e a que chegava na maquina era
+ * a que sabia menos.
+ *
+ * O ramo WINDOWS continua com `procAgeWin`: `idadeDoProcessoSeg` devolve `null`
+ * no win32 de proposito (sondar la custou 10,5s medidos por chamada), e cair
+ * para `null` aqui trocaria uma verificacao REAL de PID reusado por
+ * `unverified_age`. A porta dispensa identidade no Windows porque o sinal nao
+ * alcanca grupo -- mas `taskkill /T` em PID reusado mata arvore alheia, entao a
+ * observacao que existe la nao se joga fora.
+ */
 function procAgeSec(pid) {
   const id = Number(pid)
   if (!Number.isInteger(id) || id <= 0) return null
-  try { return process.platform === "win32" ? procAgeWin(id) : procAgePosix(id) }
+  try { return process.platform === "win32" ? procAgeWin(id) : idadeDoProcessoSeg(id) }
   catch { return null }
 }
 

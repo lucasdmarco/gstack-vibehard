@@ -376,6 +376,32 @@ test("CONTROLE NEGATIVO: em POSIX, sonda nula CONTINUA recusando — lá o sinal
   assert.equal(r[0].status, "skipped_unverified", "sem observar, PID reutilizado passaria por dono")
 })
 
+test("A SONDA DE PRODUCAO OBSERVA NESTA MAQUINA -- medido, nao presumido", async (t) => {
+  // O defeito que este teste impede de voltar: a camada de comando tinha uma
+  // sonda POSIX propria que chamava `ps -o etimes=` e mais nada. `etimes` e do
+  // procps do GNU/Linux; o `ps` do BSD -- macOS -- so tem `etime`. La a sonda
+  // devolvia `null`, a porta nao observava identidade, o `stop` RECUSAVA o sinal
+  // e o servico continuava servindo a porta.
+  //
+  // Os testes vizinhos usam um `ps` FALSO: provam a conversao, e nao poderiam
+  // pegar isto, porque o `ps` falso sempre entende o que lhe perguntam. Este
+  // aqui roda o `ps` REAL do runner contra um processo REAL (o proprio), e por
+  // isso e o unico que responde "esta plataforma e sondavel?".
+  //
+  // Nao mede tempo nem depende de carga: so exige que a observacao ACONTECA.
+  if (process.platform === "win32") {
+    t.skip("no Windows a sonda e `procAgeWin` (Get-Process), coberta a parte -- ver o teste da ausencia POR MEDICAO")
+    return
+  }
+  const { idadeDoProcessoSeg } = await imp(supMod)
+  const idade = idadeDoProcessoSeg(process.pid, { platform: process.platform })
+  assert.equal(typeof idade, "number",
+    `a sonda de idade nao conseguiu observar o PROPRIO processo (pid ${process.pid}) neste `
+    + `${process.platform}: devolveu ${JSON.stringify(idade)}. Sem observacao, a porta de `
+    + "autorizacao recusa todo `stop` em POSIX e o servico sobrevive com a porta presa.")
+  assert.ok(idade >= 0, `idade negativa (${idade}) nao e observacao valida`)
+})
+
 test("CONTROLE NEGATIVO: idade que DIVERGE continua sendo `skipped_foreign`", async () => {
   // O par do teste acima: observar e não bater é diagnóstico diferente de não
   // observar, e os dois precisam continuar distintos.
