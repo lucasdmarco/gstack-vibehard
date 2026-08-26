@@ -366,13 +366,7 @@ async function main() {
   const { resultados, estado } = await rodarShard({
     arquivos: meu.files,
     concorrencia: Number(arg("--concurrency", "2")),
-    onEvento: (e) => {
-      if (e.tipo !== "fim") return
-      const r = e.resultado
-      const bom = r.exitCode === 0 && !r.signal
-      process.stderr.write(`  ${bom ? "ok " : "XX "} ${e.arquivo} (${r.durationMs}ms)${r.signal ? ` sinal=${r.signal}` : ""}\n`)
-      if (!bom && r.output) process.stderr.write(r.output.split("\n").map((l) => `      | ${l}`).join("\n") + "\n")
-    },
+    onEvento: relatarArquivo,
   })
 
   const recibo = construirRecibo({ shard, total, arquivos: meu.files, resultados, estado, listHash: manifest.listHash })
@@ -382,6 +376,20 @@ async function main() {
   return recibo.exitCode
 }
 
+
+/** Uma linha por arquivo, e a cauda da saida quando ele falha. */
+function relatarArquivo(e) {
+  if (e.tipo !== "fim") return
+  const r = e.resultado
+  process.stderr.write(linhaDoArquivo(e.arquivo, r))
+  if (r.output) process.stderr.write(r.output.split("\n").map((l) => `      | ${l}`).join("\n") + "\n")
+}
+
+const linhaDoArquivo = (arquivo, r) => {
+  const marca = r.output ? "XX " : "ok "
+  const sinal = r.signal ? ` sinal=${r.signal}` : ""
+  return `  ${marca} ${arquivo} (${r.durationMs}ms)${sinal}\n`
+}
 function lerRecibos(dir) {
   if (!existsSync(dir)) return []
   const achados = []
