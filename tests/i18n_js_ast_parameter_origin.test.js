@@ -227,11 +227,12 @@ test("REPO: `logsCommand` resolve para leitura de arquivo; `followLog` NÃO", as
   const alvo = path.join(repoRoot, "src", "commands", "runtime-supervisor.js")
   const pts = analyzeFile(alvo, createAnalyzer([alvo]), { repoRoot })
 
-  // 424 -> 501 e 381 -> 458: DESLOCAMENTO PURO. A Fase 1 do RC2 adicionou
-  // helpers acima destes callsites; os dois seguem byte-identicos e unicos no
-  // arquivo, e foi assim que a re-ancoragem foi auditada -- por identidade de
-  // conteudo, nunca por proximidade de linha.
-  assert.equal(pts.find((p) => p.line === 501).parameterOrigin, "file_read",
+  // 424 -> 501 -> 520 e 381 -> 458 -> 477: DESLOCAMENTO PURO, duas vezes. A
+  // Fase 1 do RC2 adicionou helpers acima destes callsites; depois a unificacao
+  // da sonda de idade somou +19 linhas. Os dois seguem byte-identicos e UNICOS
+  // no arquivo, e foi assim que a re-ancoragem foi auditada -- por identidade
+  // de conteudo, nunca por proximidade de linha.
+  assert.equal(pts.find((p) => p.line === 520).parameterOrigin, "file_read",
     "`logsCommand` passa `acumulado`, que é `readFileSync(target.log)` — cadeia inteira visível")
 
   // `followLog` chama `write(readTail(...))`, e `readTail` devolve
@@ -239,7 +240,7 @@ test("REPO: `logsCommand` resolve para leitura de arquivo; `followLog` NÃO", as
   // COLATERAL, e o retorno não guarda vínculo sintático com a leitura. Provar
   // exigiria análise de aliasing que este engine não faz — e não fazer é a
   // decisão certa: fail-closed.
-  assert.equal(pts.find((p) => p.line === 458).parameterOrigin, "unresolved",
+  assert.equal(pts.find((p) => p.line === 477).parameterOrigin, "unresolved",
     "efeito colateral em buffer não é cadeia de valor — o ponto continua na fila")
 })
 
