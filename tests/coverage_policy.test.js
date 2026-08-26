@@ -1,0 +1,274 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import { existsSync } from "node:fs"
+import path from "node:path"
+import {
+  razao, caiu, vereditoDoRatchet, vereditoDiferencial, vereditoDaDecisaoTotal,
+  vereditoDasExclusoes, vereditoDoInventario, problemasDoBaseline, vereditoDaCobertura,
+  MODULOS_DE_DECISAO_TOTAL, SCHEMA_BASELINE, LIMITES_DIFERENCIAIS,
+} from "../src/release/coverage-policy.js"
+
+const raiz = path.resolve(import.meta.dirname, "..")
+
+const contagem = (covered, total) => ({ covered, total })
+const totais = (l, f, b) => ({ lines: l, statements: l, functions: f, branches: b })
+
+const BASELINE = {
+  schema: SCHEMA_BASELINE, commit: "abc1234", node: "v22.11.0", os: "linux-x64",
+  comando: "c8 --include=src node --test", include: ["src"],
+  totals: totais(contagem(25859, 47018), contagem(627, 4105), contagem(1810, 2379)),
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A razao, e o que NAO conta como medicao
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("razao: contagem invalida devolve `null`, nunca um numero plausivel", () => {
+  for (const m of [null, undefined, {}, { covered: 5 }, { covered: -1, total: 10 },
+    { covered: 11, total: 10 }, { covered: 1.5, total: 10 }, "80%"]) {
+    assert.equal(razao(m), null, `${JSON.stringify(m)} nao e medicao`)
+  }
+})
+
+test("razao: `total === 0` e 1 — modulo sem funcoes nao tem funcao descoberta", () => {
+  assert.equal(razao(contagem(0, 0)), 1)
+})
+
+test("O ARREDONDAMENTO NAO ESCONDE REGRESSAO: 54,994% e 54,986% imprimem igual", () => {
+  // O motivo de todo veredito usar produto cruzado. Com percentual arredondado a
+  // duas casas, os dois viram "54.99%" e a queda passaria despercebida.
+  const antes = contagem(54994, 100000)
+  const depois = contagem(54986, 100000)
+  assert.equal((antes.covered / antes.total * 100).toFixed(2), (depois.covered / depois.total * 100).toFixed(2),
+    "pre-condicao do teste: os dois precisam imprimir o mesmo percentual")
+  assert.equal(caiu(depois, antes), true, "a queda precisa ser detectada apesar do arredondamento igual")
+  assert.equal(caiu(antes, depois), false)
+})
+
+test("caiu: totais DIFERENTES sao comparados por razao, nao por absoluto", () => {
+  // 1/2 vs 3/4: o absoluto subiu, a razao caiu. O ratchet olha razao.
+  assert.equal(caiu(contagem(1, 2), contagem(3, 4)), true)
+  assert.equal(caiu(contagem(3, 4), contagem(1, 2)), false)
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CONTROLE NEGATIVO 1 — baixar a cobertura global REPROVA
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("CONTROLE NEGATIVO: cobertura global que CAI reprova o ratchet", () => {
+  const pior = { totals: totais(contagem(25858, 47018), contagem(627, 4105), contagem(1810, 2379)) }
+  const v = vereditoDoRatchet(BASELINE, pior)
+  assert.equal(v.ok, false, "uma unica linha a menos ja e regressao")
+  assert.equal(v.problemas[0].regra, "regressao")
+  assert.equal(v.problemas[0].metrica, "lines")
+})
+
+test("ratchet: cobertura IGUAL passa — o portao proibe descer, nao exige subir", () => {
+  assert.equal(vereditoDoRatchet(BASELINE, { totals: BASELINE.totals }).ok, true)
+})
+
+test("ratchet: cobertura que SOBE passa", () => {
+  const melhor = { totals: totais(contagem(26000, 47018), contagem(700, 4105), contagem(1900, 2379)) }
+  assert.equal(vereditoDoRatchet(BASELINE, melhor).ok, true)
+})
+
+test("FAIL-CLOSED: medicao AUSENTE nao passa como 'igual ao baseline'", () => {
+  // Nao medir nao e medir e estar igual — a regra que este PRD cobra em toda parte.
+  const v = vereditoDoRatchet(BASELINE, { totals: {} })
+  assert.equal(v.ok, false)
+  assert.deepEqual([...new Set(v.problemas.map((p) => p.regra))], ["metrica_ausente_na_medicao"])
+  assert.equal(v.problemas.length, 4, "as quatro metricas precisam reclamar")
+})
+
+test("FAIL-CLOSED: baseline AUSENTE reprova — sem piso nao ha ratchet", () => {
+  assert.equal(problemasDoBaseline(null)[0].regra, "baseline_ausente")
+  assert.equal(vereditoDaCobertura({ baseline: null, medicao: { totals: BASELINE.totals } }).ok, false)
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CONTROLE NEGATIVO 2 — arquivo NOVO sem teste reprova
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("CONTROLE NEGATIVO: arquivo novo SEM teste derruba razao e inventario", () => {
+  // O caso do "esqueci de cobrir o arquivo que acabei de criar". Ele nao precisa
+  // de regra propria: 200 linhas executaveis e zero cobertas baixam a razao E
+  // aumentam o absoluto nao-coberto, entao os DOIS portoes reclamam.
+  const b = BASELINE.totals
+  const comArquivoNovo = {
+    totals: totais(
+      contagem(b.lines.covered, b.lines.total + 200),
+      contagem(b.functions.covered, b.functions.total + 12),
+      contagem(b.branches.covered, b.branches.total + 8),
+    ),
+  }
+  const ratchet = vereditoDoRatchet(BASELINE, comArquivoNovo)
+  assert.equal(ratchet.ok, false, "a razao caiu")
+  const inventario = vereditoDoInventario(BASELINE, comArquivoNovo)
+  assert.equal(inventario.ok, false, "a divida absoluta cresceu")
+  assert.equal(inventario.problemas[0].regra, "divida_cresceu")
+})
+
+test("INVENTARIO: pega o caso que a razao sozinha deixaria passar", () => {
+  // 1000 linhas novas, 900 cobertas: a RAZAO sobe (de 1/2 para ~0,9), mas o
+  // numero absoluto de nao-cobertos vai de 1 para 101. Divida cresceu.
+  const antes = { totals: totais(contagem(1, 2), contagem(1, 1), contagem(1, 1)) }
+  const depois = { totals: totais(contagem(901, 1002), contagem(1, 1), contagem(1, 1)) }
+  assert.equal(vereditoDoRatchet(antes, depois).ok, true, "pre-condicao: a razao subiu")
+  assert.equal(vereditoDoInventario(antes, depois).ok, false, "mas o absoluto nao-coberto cresceu")
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CONTROLE NEGATIVO 3 — diff sem teste reprova
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("CONTROLE NEGATIVO: diff mal coberto reprova mesmo com a media global intacta", () => {
+  // O buraco que o ratchet sozinho tem: um diff pequeno e mal coberto nao mexe o
+  // bastante na media de 47 mil linhas para disparar. O diferencial pega.
+  const diff = { tocouCodigo: true, totals: totais(contagem(5, 100), contagem(1, 10), contagem(1, 10)) }
+  const v = vereditoDiferencial(diff)
+  assert.equal(v.ok, false)
+  assert.equal(v.problemas[0].regra, "diff_abaixo_do_piso")
+  const global = vereditoDaCobertura({
+    baseline: BASELINE, medicao: { totals: BASELINE.totals }, diff,
+    porArquivo: {}, exclusoes: [],
+  })
+  assert.equal(global.ok, false, "o veredito final tem que reprovar por causa do diff")
+  assert.ok(global.problemas.some((p) => p.portao === "diferencial"))
+})
+
+test("diferencial: diff BEM coberto passa", () => {
+  const diff = { tocouCodigo: true, totals: totais(contagem(95, 100), contagem(9, 10), contagem(9, 10)) }
+  assert.equal(vereditoDiferencial(diff).ok, true)
+})
+
+test("diferencial: os pisos do codigo novo sao mais altos que a media global", () => {
+  assert.equal(LIMITES_DIFERENCIAIS.lines, 0.90)
+  assert.equal(LIMITES_DIFERENCIAIS.functions, 0.85)
+  assert.equal(LIMITES_DIFERENCIAIS.branches, 0.85)
+})
+
+test("diferencial: diff que NAO tocou codigo executavel nao inventa exigencia", () => {
+  // So comentario, so doc, so teste: nao ha linha executavel nova a cobrir, e
+  // cobrar 90% de zero seria exigencia fabricada.
+  const v = vereditoDaCobertura({
+    baseline: BASELINE, medicao: { totals: BASELINE.totals },
+    diff: { tocouCodigo: false, totals: totais(contagem(0, 0), contagem(0, 0), contagem(0, 0)) },
+    porArquivo: {}, exclusoes: [],
+  })
+  assert.ok(!v.portoes.some((p) => p.portao === "diferencial"), "o portao diferencial nem entra")
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Exclusoes: nome, dono, prazo e evidencia — ou nao vale
+// ─────────────────────────────────────────────────────────────────────────────
+
+const EXCLUSAO_OK = Object.freeze({
+  alvo: "src/legado/x.js", motivo: "wrapper de I/O sem logica", dono: "lucas",
+  evidencia: ".gstack/evidence/x.json", prazo: "2026-12-31",
+})
+
+test("exclusao COMPLETA e aceita", () => {
+  assert.equal(vereditoDasExclusoes([EXCLUSAO_OK]).ok, true)
+})
+
+test("CONTROLE NEGATIVO: exclusao sem dono, sem prazo ou sem evidencia e recusada", () => {
+  for (const campo of ["motivo", "dono", "evidencia", "prazo"]) {
+    const ex = { ...EXCLUSAO_OK, [campo]: "" }
+    const v = vereditoDasExclusoes([ex])
+    assert.equal(v.ok, false, `faltando ${campo} deveria recusar`)
+    assert.equal(v.problemas[0].regra, "campo_ausente")
+  }
+})
+
+test("CONTROLE NEGATIVO: excluir DIRETORIO inteiro e proibido", () => {
+  // Excluir `src/legado/` sumiria com todo arquivo FUTURO criado ali, sem
+  // ninguem revisar. A exclusao tem que nomear o arquivo.
+  for (const alvo of ["src/legado/", "src/**/*.js", "src/legado/**"]) {
+    const v = vereditoDasExclusoes([{ ...EXCLUSAO_OK, alvo }])
+    assert.equal(v.ok, false, `${alvo} deveria ser recusado`)
+    assert.ok(v.problemas.some((p) => p.regra === "diretorio_inteiro"))
+  }
+})
+
+test("CONTROLE NEGATIVO: prazo que nao e data e recusado — exclusao sem prazo e permanente", () => {
+  const v = vereditoDasExclusoes([{ ...EXCLUSAO_OK, prazo: "quando der" }])
+  assert.equal(v.ok, false)
+  assert.ok(v.problemas.some((p) => p.regra === "prazo_invalido"))
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modulos de decisao: 100% de branches
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("modulo de decisao com branch INCOMPLETO reprova", () => {
+  const porArquivo = Object.fromEntries(
+    MODULOS_DE_DECISAO_TOTAL.map((a) => [a, { branches: contagem(10, 10) }]))
+  assert.equal(vereditoDaDecisaoTotal(porArquivo).ok, true, "todos inteiros passam")
+
+  porArquivo[MODULOS_DE_DECISAO_TOTAL[0]] = { branches: contagem(9, 10) }
+  const v = vereditoDaDecisaoTotal(porArquivo)
+  assert.equal(v.ok, false)
+  assert.equal(v.problemas[0].regra, "decisao_incompleta")
+})
+
+test("FAIL-CLOSED: modulo de decisao NAO MEDIDO reprova — ausencia nao e 100%", () => {
+  const v = vereditoDaDecisaoTotal({})
+  assert.equal(v.ok, false)
+  assert.equal(v.problemas.length, MODULOS_DE_DECISAO_TOTAL.length)
+  assert.equal(v.problemas[0].regra, "modulo_critico_nao_medido")
+})
+
+test("os modulos de decisao total EXISTEM no repo — lista que aponta para o vazio e ficcao", () => {
+  // Uma lista de caminhos podres reprovaria para sempre por 'nao medido', e o
+  // motivo verdadeiro (arquivo renomeado) ficaria escondido atras do portao.
+  for (const alvo of MODULOS_DE_DECISAO_TOTAL) {
+    assert.equal(existsSync(path.join(raiz, alvo)), true, `${alvo} nao existe`)
+  }
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Proveniencia do baseline
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("CONTROLE NEGATIVO: baseline sem proveniencia e recusado — numero anonimo nao e medicao", () => {
+  for (const campo of ["commit", "node", "os", "comando", "include"]) {
+    const b = { ...BASELINE, [campo]: undefined }
+    const problemas = problemasDoBaseline(b)
+    assert.ok(problemas.some((p) => p.regra === "proveniencia_incompleta" && p.campo === campo),
+      `baseline sem ${campo} deveria ser recusado`)
+  }
+})
+
+test("CONTROLE NEGATIVO: baseline com schema desconhecido e recusado", () => {
+  const problemas = problemasDoBaseline({ ...BASELINE, schema: "outro" })
+  assert.ok(problemas.some((p) => p.regra === "schema_desconhecido"))
+})
+
+test("baseline COMPLETO passa", () => {
+  assert.deepEqual(problemasDoBaseline(BASELINE), [])
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// O veredito em bloco
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("veredito final: um portao reprovado derruba o conjunto, e o relatorio diz QUAL", () => {
+  const v = vereditoDaCobertura({
+    baseline: BASELINE, medicao: { totals: BASELINE.totals },
+    porArquivo: Object.fromEntries(MODULOS_DE_DECISAO_TOTAL.map((a) => [a, { branches: contagem(10, 10) }])),
+    exclusoes: [{ ...EXCLUSAO_OK, dono: "" }],
+  })
+  assert.equal(v.ok, false)
+  const reprovados = v.portoes.filter((p) => !p.ok).map((p) => p.portao)
+  assert.deepEqual(reprovados, ["exclusoes"], "so o portao de exclusoes deveria reprovar")
+  assert.ok(v.problemas.every((p) => p.portao === "exclusoes"))
+})
+
+test("veredito final: tudo em ordem aprova", () => {
+  const v = vereditoDaCobertura({
+    baseline: BASELINE, medicao: { totals: BASELINE.totals },
+    porArquivo: Object.fromEntries(MODULOS_DE_DECISAO_TOTAL.map((a) => [a, { branches: contagem(10, 10) }])),
+    exclusoes: [EXCLUSAO_OK],
+  })
+  assert.equal(v.ok, true, JSON.stringify(v.problemas))
+})

@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { cleanupTmp } from "./helpers/tmp.js"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
@@ -83,10 +84,51 @@ test("c8 --check-coverage PASSA quando o threshold é atingível pela cobertura 
   } finally { cleanupTmp(tmp) }
 })
 
-test("npm run coverage:ci real: thresholds declarados no script batem com o que roda de verdade (nunca enfraquecidos silenciosamente)", () => {
+/**
+ * O MESMO GUARD, contra o contrato NOVO.
+ *
+ * O limite fixo `--lines=70 --functions=72 --branches=65` saiu (ADR-007): foi
+ * escrito com `src/` em 111 arquivos, hoje sao 367, e a medicao real e outra.
+ * O que ESTE teste sempre protegeu, porem, continua valendo palavra por palavra:
+ * ninguem enfraquece o portao em silencio.
+ *
+ * O que mudou e ONDE mora a exigencia. Antes era um numero na linha de comando;
+ * agora sao os pisos da politica e a ausencia de valvula de escape. Um portao
+ * com `--allow-failure` ou `continue-on-error` nao e portao: e um relatorio com
+ * passos extras.
+ */
+test("coverage:ci real: o portao nao foi enfraquecido nem ganhou valvula de escape", () => {
   const pkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8"))
   const script = pkg.scripts["coverage:ci"]
-  assert.match(script, /--lines=70/, "threshold de lines não foi enfraquecido")
-  assert.match(script, /--functions=72/, "threshold de functions não foi enfraquecido")
-  assert.match(script, /--branches=65/, "threshold de branches não foi enfraquecido")
+  assert.match(script, /coverage-gate\.mjs/, "`coverage:ci` precisa rodar o portao da politica")
+  assert.doesNotMatch(script, /--allow-failure|\|\||;\s*exit\s+0/,
+    "o script nao pode engolir a reprovacao do portao")
+
+  // O USO, nao a MENCAO: o proprio cabecalho do executor cita `--allow-failure`
+  // para dizer que ela nao existe. Procurar a palavra crua reprovaria a
+  // documentacao da propria decisao.
+  const gate = readFileSync(path.join(repoRoot, "scripts", "coverage-gate.mjs"), "utf-8")
+  assert.doesNotMatch(gate, /temFlag\(\s*["'`]--allow-failure/,
+    "o executor nao pode HONRAR uma valvula de escape")
+  assert.doesNotMatch(gate, /process\.exit\(\s*0\s*\)\s*\/\/\s*ignora/i,
+    "nenhuma saida zero deliberada apos reprovacao")
+
+  const wf = readFileSync(path.join(repoRoot, ".github", "workflows", "test.yml"), "utf-8")
+  const passo = wf.slice(wf.indexOf("npm run coverage:ci"))
+  assert.doesNotMatch(passo.slice(0, 200), /continue-on-error/,
+    "o passo do CI nao pode continuar apos a reprovacao do portao")
+})
+
+test("os pisos da cobertura diferencial nao foram rebaixados", async () => {
+  // O codigo NOVO paga o preco cheio mesmo enquanto a media global sobe devagar.
+  // Rebaixar estes numeros e a forma mais silenciosa de desligar a politica.
+  const { LIMITES_DIFERENCIAIS, MODULOS_DE_DECISAO_TOTAL } = await import(
+    pathToFileURL(path.join(repoRoot, "src", "release", "coverage-policy.js")).href
+  )
+  assert.equal(LIMITES_DIFERENCIAIS.lines, 0.90)
+  assert.equal(LIMITES_DIFERENCIAIS.statements, 0.90)
+  assert.equal(LIMITES_DIFERENCIAIS.functions, 0.85)
+  assert.equal(LIMITES_DIFERENCIAIS.branches, 0.85)
+  assert.ok(MODULOS_DE_DECISAO_TOTAL.length >= 10,
+    "a lista de modulos de decisao total nao pode encolher sem ADR")
 })

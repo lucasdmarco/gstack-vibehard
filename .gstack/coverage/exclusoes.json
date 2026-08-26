@@ -1,0 +1,11 @@
+{
+  "schema": "gstack.coverage-exclusions.v1",
+  "$comment": [
+    "Exclusoes de cobertura. Cada entrada declara alvo, motivo, dono, evidencia e prazo.",
+    "Sem dono e sem prazo, exclusao e permanente com aparencia de temporaria.",
+    "Excluir DIRETORIO inteiro e proibido: sumiria com todo arquivo FUTURO criado ali,",
+    "sem ninguem revisar. A exclusao nomeia o arquivo.",
+    "A lista esta VAZIA de proposito -- nada foi dispensado ate aqui."
+  ],
+  "exclusoes": []
+}

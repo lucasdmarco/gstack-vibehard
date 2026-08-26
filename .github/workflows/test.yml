@@ -171,8 +171,19 @@ jobs:
         name: "Install pytest"
       - run: python -m pytest tests/ -v
         name: "Unit tests (Python)"
+      # OBRIGATORIO e fail-closed. Sem `continue-on-error` de proposito: portao
+      # com valvula de escape e relatorio com passos extras. Ver ADR-007.
       - run: npm run coverage:ci
-        name: "Coverage gate (c8, baseline ≥70%)"
+        name: "Coverage gate (baseline + ratchet + diferencial)"
+      # O recibo sobe MESMO QUANDO O PORTAO REPROVA -- e sobretudo quando
+      # reprova: e nele que estao as contagens brutas que dizem o que caiu.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        name: "Upload do recibo de cobertura"
+        with:
+          name: coverage-receipt
+          path: .gstack/coverage/recibo.json
+          if-no-files-found: warn
 
   # PRD51 S51.6.1 (ação #2): publica o placar REAL do commit (nunca um número
   # fixo em doc) na aba Actions da run, via GITHUB_STEP_SUMMARY.
