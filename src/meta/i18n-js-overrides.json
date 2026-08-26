@@ -54,10 +54,10 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 381,
+      "line": 458,
       "column": 39,
       "audience": "user_content",
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "expectedIds": [],
       "structuralResolution": "unresolved",
       "decisionBasis": "anchored_human_review",
@@ -2858,9 +2858,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 53,
+      "line": 55,
       "column": 3,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "ws",
@@ -2872,9 +2872,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 59,
+      "line": 61,
       "column": 29,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "a"
@@ -2885,9 +2885,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 68,
+      "line": 70,
       "column": 39,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "v",
@@ -2901,9 +2901,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 71,
+      "line": 73,
       "column": 5,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "verdict",
@@ -2916,9 +2916,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 83,
+      "line": 85,
       "column": 3,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "scope",
@@ -2933,9 +2933,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 89,
+      "line": 91,
       "column": 43,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e"
@@ -2946,9 +2946,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 101,
+      "line": 103,
       "column": 41,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "v",
@@ -2962,9 +2962,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 105,
+      "line": 107,
       "column": 3,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "verdict",
@@ -2977,9 +2977,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 123,
+      "line": 132,
       "column": 43,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "r",
@@ -2995,9 +2995,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 131,
+      "line": 140,
       "column": 5,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "alive",
@@ -3015,9 +3015,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 179,
+      "line": 246,
       "column": 14,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "p",
@@ -3030,9 +3030,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 205,
+      "line": 275,
       "column": 14,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "p",
@@ -3052,9 +3052,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 236,
+      "line": 312,
       "column": 70,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "web",
@@ -3066,9 +3066,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 319,
+      "line": 395,
       "column": 3,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "outcome",
@@ -3087,9 +3087,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 325,
+      "line": 401,
       "column": 34,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "opts",
@@ -3104,9 +3104,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 418,
+      "line": 495,
       "column": 33,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "svc"
@@ -3117,9 +3117,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 419,
+      "line": 496,
       "column": 3,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "target",
@@ -3131,9 +3131,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 426,
+      "line": 503,
       "column": 3,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "target",
@@ -3145,9 +3145,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 436,
+      "line": 513,
       "column": 22,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "web",
@@ -3159,9 +3159,9 @@
     },
     {
       "file": "src/commands/runtime-supervisor.js",
-      "line": 436,
+      "line": 513,
       "column": 54,
-      "expectedFileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296",
+      "expectedFileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "web",

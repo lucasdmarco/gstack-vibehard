@@ -6007,7 +6007,7 @@
           "calleePath": "process.stdout.write",
           "canonicalName": "write",
           "column": 5,
-          "line": 45,
+          "line": 47,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6024,7 +6024,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 3,
-          "line": 53,
+          "line": 55,
           "provenance": {
             "ids": [
               "ws",
@@ -6044,23 +6044,6 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 56,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
           "line": 58,
           "provenance": {
             "ids": [],
@@ -6077,8 +6060,25 @@
           "callee": "info",
           "calleePath": "info",
           "canonicalName": "info",
+          "column": 3,
+          "line": 60,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
           "column": 29,
-          "line": 59,
+          "line": 61,
           "provenance": {
             "ids": [
               "a"
@@ -6097,7 +6097,7 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 3,
-          "line": 67,
+          "line": 69,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6114,7 +6114,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 39,
-          "line": 68,
+          "line": 70,
           "provenance": {
             "ids": [
               "v",
@@ -6136,7 +6136,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 5,
-          "line": 70,
+          "line": 72,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6153,7 +6153,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 5,
-          "line": 71,
+          "line": 73,
           "provenance": {
             "ids": [
               "verdict",
@@ -6174,7 +6174,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 3,
-          "line": 83,
+          "line": 85,
           "provenance": {
             "ids": [
               "scope",
@@ -6197,7 +6197,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 43,
-          "line": 89,
+          "line": 91,
           "provenance": {
             "ids": [
               "e"
@@ -6216,7 +6216,7 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 62,
-          "line": 89,
+          "line": 91,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6233,7 +6233,7 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 5,
-          "line": 100,
+          "line": 102,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6250,7 +6250,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 41,
-          "line": 101,
+          "line": 103,
           "provenance": {
             "ids": [
               "v",
@@ -6272,7 +6272,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 3,
-          "line": 105,
+          "line": 107,
           "provenance": {
             "ids": [
               "verdict",
@@ -6293,7 +6293,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 43,
-          "line": 123,
+          "line": 132,
           "provenance": {
             "ids": [
               "r",
@@ -6317,7 +6317,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 5,
-          "line": 131,
+          "line": 140,
           "provenance": {
             "ids": [
               "alive",
@@ -6343,7 +6343,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 132,
+          "line": 141,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6360,7 +6360,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 14,
-          "line": 179,
+          "line": 246,
           "provenance": {
             "ids": [
               "p",
@@ -6381,7 +6381,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 14,
-          "line": 205,
+          "line": 275,
           "provenance": {
             "ids": [
               "p",
@@ -6409,7 +6409,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 70,
-          "line": 236,
+          "line": 312,
           "provenance": {
             "ids": [
               "web",
@@ -6429,7 +6429,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 237,
+          "line": 313,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6446,7 +6446,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 238,
+          "line": 314,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6463,7 +6463,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 14,
-          "line": 264,
+          "line": 340,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6480,7 +6480,7 @@
           "calleePath": "process.stdout.write",
           "canonicalName": "write",
           "column": 20,
-          "line": 277,
+          "line": 353,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6497,7 +6497,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 14,
-          "line": 307,
+          "line": 383,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6514,7 +6514,7 @@
           "calleePath": "process.stdout.write",
           "canonicalName": "write",
           "column": 8,
-          "line": 308,
+          "line": 384,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6531,7 +6531,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 3,
-          "line": 319,
+          "line": 395,
           "provenance": {
             "ids": [
               "outcome",
@@ -6558,7 +6558,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 3,
-          "line": 320,
+          "line": 396,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6575,7 +6575,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 323,
+          "line": 399,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6592,7 +6592,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 28,
-          "line": 324,
+          "line": 400,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6609,7 +6609,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 34,
-          "line": 325,
+          "line": 401,
           "provenance": {
             "ids": [
               "opts",
@@ -6632,7 +6632,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 31,
-          "line": 327,
+          "line": 403,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6649,7 +6649,7 @@
           "calleePath": "process.stdout.write",
           "canonicalName": "write",
           "column": 13,
-          "line": 352,
+          "line": 429,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6666,7 +6666,7 @@
           "calleePath": "process.stdout.write",
           "canonicalName": "write",
           "column": 39,
-          "line": 381,
+          "line": 458,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6683,7 +6683,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 33,
-          "line": 418,
+          "line": 495,
           "provenance": {
             "ids": [
               "svc"
@@ -6702,7 +6702,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 419,
+          "line": 496,
           "provenance": {
             "ids": [
               "target",
@@ -6722,7 +6722,7 @@
           "calleePath": "process.stdout.write",
           "canonicalName": "write",
           "column": 27,
-          "line": 424,
+          "line": 501,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6739,7 +6739,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 426,
+          "line": 503,
           "provenance": {
             "ids": [
               "target",
@@ -6759,7 +6759,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 27,
-          "line": 435,
+          "line": 512,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -6776,7 +6776,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 22,
-          "line": 436,
+          "line": 513,
           "provenance": {
             "ids": [
               "web",
@@ -6796,7 +6796,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 54,
-          "line": 436,
+          "line": 513,
           "provenance": {
             "ids": [
               "web",
@@ -6809,7 +6809,7 @@
           "sink": null
         }
       ],
-      "fileHash": "sha256:9f03cbd846925c44aa8b200be3cefd30d94653faafffe7930af63f5f75a4a296"
+      "fileHash": "sha256:8caf8cd68d18d3b1d108dee793a74f50b21206f4b342deea283fe514adbe3e38"
     },
     "src/commands/secrets.js": {
       "entries": [
