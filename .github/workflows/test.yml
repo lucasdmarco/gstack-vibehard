@@ -34,19 +34,27 @@ jobs:
       - run: node src/index.js doctor
         name: "Doctor check"
 
+  # SUITE EM SHARDS DETERMINISTICOS — RC2 Fase 2.
+  #
+  # O job unico morria no Ubuntu com `The runner has received a shutdown signal`
+  # sempre no MESMO ponto (3200 testes `ok` em tres execucoes), enquanto Windows
+  # completava 4007 e macOS 4006. Limite de duracao, memoria ou disco seria
+  # variavel e atingiria os tres; ponto fixo em um so sistema nao e isso.
+  #
+  # Rodar como UM processo escondia qual arquivo estava em voo: o resumo mostra o
+  # ultimo teste que passou, nao o que derrubou o runner. Cada shard roda arquivo
+  # a arquivo em processo proprio e grava recibo com exit code, SINAL, duracao e
+  # ultimo arquivo iniciado/concluido.
   test:
     strategy:
-      # `fail-fast: false` — sem isto, UM sistema derruba a evidencia dos outros
-      # dois. Medido: o runner do ubuntu foi preemptado aos 4,6 min com ZERO teste
-      # reprovado (`The runner has received a shutdown signal`), e macOS e windows
-      # foram CANCELADOS em cascata aos 4,9 e 4,7 -- sem chegar ao ponto que este
-      # RC precisa medir. Preempcao de um SO deve custar aquele SO, nao a run.
-      #
-      # `runtime-compat` e `test-node-next` ja declaravam isto; este job era o
-      # unico da suite sem a declaracao.
+      # `fail-fast: false` — sem isto, UM shard derruba a evidencia dos outros.
+      # Medido: o Ubuntu preemptado aos 4,6 min com ZERO teste reprovado cancelou
+      # macOS e Windows em cascata aos 4,9 e 4,7, antes de chegarem ao ponto que
+      # este RC precisa medir. Preempcao de um shard deve custar aquele shard.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        shard: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -57,8 +65,50 @@ jobs:
           node-version: 22
       - run: npm ci
         name: "Install dependencies"
-      - run: npm test
-        name: "Unit tests (Node)"
+
+      - name: "Suite — shard ${{ matrix.shard }}/4 (concorrencia 2)"
+        run: node scripts/test-shards.mjs --shard ${{ matrix.shard }} --of 4 --concurrency 2 --out "${{ runner.temp }}/shard-receipts"
+
+      # `if: always()` — o recibo de um shard que FALHOU e justamente o que o
+      # agregador precisa ler. Subir so o do verde transformaria falha em
+      # silencio, que e o oposto do fail-closed.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-${{ matrix.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-receipts/
+          retention-days: 30
+
+  # AGREGADOR FAIL-CLOSED, um por sistema.
+  #
+  # Exige os QUATRO recibos, compara a uniao executada com a lista canonica e
+  # recusa ausencia, duplicata, truncamento, particao divergente e exit != 0. Um
+  # shard verde nao compensa a ausencia de outro -- o mesmo principio da matriz
+  # OS x Node: evidencia parcial nao e conclusao.
+  test-aggregate:
+    needs: test
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-${{ matrix.os }}-*
+          path: ${{ runner.temp }}/recibos
+          merge-multiple: true
+
+      - name: "Fecha a suite de ${{ matrix.os }} — fail-closed"
+        run: node scripts/test-shards.mjs --aggregate "${{ runner.temp }}/recibos" --of 4
 
   # PRD51 S51.10.2 criou este job para rodar a suíte INTEIRA no mínimo declarado (18) e no
   # LTS (20), porque "uma regressão exclusiva do Node 18 passaria batido".
@@ -98,6 +148,12 @@ jobs:
         name: "Unit tests (Node ${{ matrix.node }}, informativo)"
 
   pytest:
+    # Conclusao PROPRIA: jobs do GitHub rodam em MAQUINAS SEPARADAS, entao a
+    # morte do runner do Ubuntu na suite Node nao pode ser confundida com falha
+    # daqui. Sem `fail-fast` proprio, o mecanismo de cada job fica indistinguivel
+    # no relatorio -- e foi exatamente o que aconteceu no RC1.
+    strategy:
+      fail-fast: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
