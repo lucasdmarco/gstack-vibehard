@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawn, execFileSync } from "node:child_process"
-import { mkdtempSync, writeFileSync, openSync, closeSync, rmSync, existsSync, mkdirSync } from "node:fs"
+import { mkdtempSync, writeFileSync, openSync, closeSync, rmSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import net from "node:net"
 import path from "node:path"
@@ -36,11 +36,23 @@ import { MARCA_DO_SUPERVISOR } from "../src/runtime/signal-authorization.js"
 
 const éWindows = process.platform === "win32"
 
+/**
+ * O serviço escolhe a porta e a REPORTA.
+ *
+ * A versão anterior recebia a porta pronta de `portaEfemera()`, que ligava em 0,
+ * FECHAVA e devolvia o número. Entre o fechar e o filho ligar havia uma janela —
+ * e sob concorrência outro cenário tomava a porta, o serviço morria com
+ * `EADDRINUSE` e a prova falhava sem ter medido nada. Reproduzido com 4 arquivos
+ * de runtime em paralelo.
+ *
+ * Ligando em `0` aqui dentro, a escolha e a posse acontecem no MESMO ato: não há
+ * janela para perder. O número volta pelo log, que é o handshake observável que
+ * este cenário já tinha.
+ */
 const SERVICO = `
 const net = require("net")
-const porta = Number(process.argv[2])
 const srv = net.createServer(() => {})
-srv.listen(porta, "127.0.0.1", () => { process.stdout.write("ouvindo " + porta + "\\n") })
+srv.listen(0, "127.0.0.1", () => { process.stdout.write("ouvindo " + srv.address().port + "\\n") })
 setInterval(() => {}, 1000)
 `
 
@@ -77,28 +89,102 @@ function portaEfemera() {
 }
 
 /** Sobe o serviço hostil e espera ele ATENDER de fato na porta. */
-async function subirServico(dir, porta) {
+async function subirServico(dir) {
   const script = path.join(dir, "svc.cjs")
   writeFileSync(script, SERVICO)
   const cwd = path.join(dir, "projeto")
   mkdirSync(cwd, { recursive: true })
   const logPath = path.join(cwd, "web.log")
   const fd = openSync(logPath, "a")
-  const child = spawn(process.execPath, [script, String(porta)], {
+  const child = spawn(process.execPath, [script], {
     cwd, stdio: ["ignore", fd, fd], detached: true, windowsHide: true,
   })
   child.unref()
   closeSync(fd) // o PAI solta; quem segura daqui em diante é o FILHO — que é o ponto
-  await esperarPortaOcupada(porta)
-  return { pid: child.pid, cwd, logPath }
+  const porta = await esperarPortaAnunciada({ pid: child.pid, logPath })
+  return { pid: child.pid, cwd, logPath, porta }
 }
 
-async function esperarPortaOcupada(porta, tentativas = 60) {
-  for (let i = 0; i < tentativas; i++) {
-    if (!(await isPortFree(porta))) return true
-    await new Promise((r) => setTimeout(r, 50))
+/**
+ * O teto do SETUP. Generoso de propósito, e a distinção importa.
+ *
+ * Isto NÃO é o que a prova mede. O §2.1 cobra que o produto LIBERE recursos
+ * dentro do prazo, e esse teto continua apertado (`TETO_DE_LIBERACAO_MS`, 5s).
+ * Aqui é o contrário: esperar o cenário FICAR DE PÉ antes de medir qualquer
+ * coisa. Sob concorrência, subir um processo Node e ligar a porta passa dos 3s
+ * que a versão anterior dava — medido, com 4 arquivos de runtime em paralelo, e
+ * era a causa de PROVA 8 falhar na suíte cheia e passar isolada.
+ */
+const TETO_DE_SETUP_MS = 30000
+
+/**
+ * Espera a porta ficar OCUPADA, distinguindo três desfechos.
+ *
+ * O evento observável é a porta ligada — é o handshake que este cenário tem, e
+ * é o que prova que o serviço está de pé. Mas nem todo silêncio é o mesmo:
+ *
+ *   • processo MORREU → falha REAL do cenário, com a cauda do log. Esperar mais
+ *     não traria o serviço de volta, e chamar isso de ambiente esconderia um
+ *     script quebrado;
+ *   • processo VIVO e porta livre no prazo → `test_environment_invalid`. A
+ *     pré-condição não ficou de pé, e o produto NÃO foi medido — atribuir a ele
+ *     seria acusar sem observação;
+ *   • porta ocupada → segue.
+ *
+ * Relógio MONOTÔNICO, não contagem de tentativas: contar tentativas mede o
+ * agendador, não o tempo.
+ */
+async function esperarPortaAnunciada({ pid, logPath } = {}) {
+  const t0 = performance.now()
+  while (performance.now() - t0 <= TETO_DE_SETUP_MS) {
+    const pronta = await portaPronta(logPath)
+    if (pronta) return pronta
+    exigirVivo(pid, logPath)
+    await espere(25)
   }
-  throw new Error(`o serviço nunca ocupou a porta ${porta} — a prova mediria o vazio`)
+  throw new Error(
+    `test_environment_invalid: o serviço não anunciou porta ocupada em ${TETO_DE_SETUP_MS}ms `
+    + `(pid ${pid}, vivo=${pid ? vivo(pid) : "?"}, log: ${caudaDoLog(logPath)}) — `
+    + "o cenário não ficou de pé, então o produto NÃO foi medido",
+  )
+}
+
+/**
+ * A porta anunciada E confirmada ocupada, ou `null`.
+ *
+ * O ANÚNCIO prova que o serviço ligou; a checagem de ocupação é a confirmação
+ * INDEPENDENTE. Aceitar só o anúncio confiaria no que o serviço diz de si.
+ */
+async function portaPronta(logPath) {
+  const anunciada = portaAnunciada(logPath)
+  if (!anunciada) return null
+  return (await isPortFree(anunciada)) ? null : anunciada
+}
+
+/**
+ * Processo MORTO é falha REAL do cenário, não ambiente lento.
+ *
+ * Esperar mais não traria o serviço de volta, e chamar isso de ambiente
+ * esconderia um script quebrado.
+ */
+function exigirVivo(pid, logPath) {
+  if (!pid || vivo(pid)) return
+  throw new Error(`o serviço MORREU antes de anunciar a porta (pid ${pid}) — log: ${caudaDoLog(logPath)}`)
+}
+
+/** A porta que o serviço anunciou no log, ou `null` se ainda não anunciou. */
+function portaAnunciada(logPath) {
+  if (!logPath) return null
+  try {
+    const m = /ouvindo (\d+)/.exec(readFileSync(logPath, "utf-8"))
+    return m ? Number(m[1]) : null
+  } catch { return null }
+}
+
+/** As últimas linhas do log do serviço, para o diagnóstico não exigir reprodução. */
+function caudaDoLog(logPath) {
+  if (!logPath) return "(sem log)"
+  try { return JSON.stringify(readFileSync(logPath, "utf-8").split("\n").slice(-4).join(" | ").slice(0, 400)) } catch { return "(log ilegível)" }
 }
 
 const execReal = (file, args) => execFileSync(file, args, { stdio: ["ignore", "ignore", "pipe"], encoding: "utf-8" })
@@ -207,8 +293,8 @@ test("PRECONDIÇÃO: o serviço de teste segura porta, log e cwd", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "gstack-pre-"))
   let s = null
   try {
-    const porta = await portaEfemera()
-    s = await subirServico(dir, porta)
+    s = await subirServico(dir)
+    const porta = s.porta
     assert.ok(vivo(s.pid), "sem processo vivo, as três provas passariam por vacuidade")
     assert.equal(await isPortFree(porta), false, "a porta precisa estar OCUPADA antes do stop")
     assert.ok(existsSync(s.logPath))
@@ -233,8 +319,8 @@ test("PROVA 3: depois do stop, log e cwd são REMOVÍVEIS (sem EBUSY)", async ()
   const dir = mkdtempSync(path.join(tmpdir(), "gstack-handles-"))
   let s = null
   try {
-    const porta = await portaEfemera()
-    s = await subirServico(dir, porta)
+    s = await subirServico(dir)
+    const porta = s.porta
 
     const r = await pararPelaEscada(s.pid)
     assert.deepEqual(r.stillAlive, [], "a prova de handle só vale se o processo morreu")
@@ -252,8 +338,8 @@ test("PROVA 4: depois do stop, a porta volta a ser BINDÁVEL", async () => {
   const dir = mkdtempSync(path.join(tmpdir(), "gstack-porta-"))
   let s = null
   try {
-    const porta = await portaEfemera()
-    s = await subirServico(dir, porta)
+    s = await subirServico(dir)
+    const porta = s.porta
     assert.equal(await isPortFree(porta), false)
 
     const r = await pararPelaEscada(s.pid)
@@ -293,8 +379,8 @@ test("PROVA 8 (parcial: Windows normal): 20 ciclos, zero residual", { timeout: 3
     for (let i = 0; i < CICLOS; i++) {
       const ciclo = path.join(dir, `c${i}`)
       mkdirSync(ciclo, { recursive: true })
-      const porta = await portaEfemera()
-      const s = await subirServico(ciclo, porta)
+      const s = await subirServico(ciclo)
+      const porta = s.porta
 
       const r = await pararPelaEscada(s.pid)
       escaladas.push(r.escalated.length)
