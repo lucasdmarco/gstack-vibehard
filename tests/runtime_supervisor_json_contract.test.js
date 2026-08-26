@@ -124,6 +124,41 @@ function payloadDe(c, args, nome) {
   return r.doc
 }
 
+/**
+ * POR QUE O SERVICO NAO FICOU PRONTO -- capturado JUNTO do veredito.
+ *
+ * `unhealthy` e o produto dizendo a verdade: a sonda de prontidao nao confirmou
+ * dentro do prazo. O que ele NAO diz e o motivo, e sem motivo os desfechos ficam
+ * indistinguiveis entre si:
+ *
+ *   - o processo MORREU ao subir (e ai o log tem o stack);
+ *   - subiu e nao ligou a porta (log vazio, processo vivo);
+ *   - ligou e nao respondeu `/` a tempo (runner lento sob carga);
+ *   - a porta foi tomada por outro cenario (EADDRINUSE no log).
+ *
+ * Medido no macOS do CI: este mesmo cenario passou numa run e devolveu
+ * `unhealthy` na seguinte, com o arquivo levando 26s em vez de 5s. Chamar isso
+ * de flake sem olhar seria adivinhacao; e cada volta para descobrir custa uma
+ * run inteira. Entao o motivo vai junto da falha, sempre.
+ */
+function porQueNaoFicouPronto(c, s) {
+  const partes = [`status=${s && s.status}`, `pid=${s && s.pid}`, `porta=${s && s.port}`]
+  const arquivo = s && s.name ? path.join(c.ws, ".gstack", "runtime", `${s.name}.json`) : null
+  try {
+    partes.push(`state=${arquivo && existsSync(arquivo) ? readFileSync(arquivo, "utf-8").slice(0, 300) : "(sem state)"}`)
+  } catch (e) { partes.push(`state=(ilegivel: ${e.code || e.message})`) }
+  try {
+    const log = s && s.log && existsSync(s.log)
+      ? readFileSync(s.log, "utf-8").split(/\r?\n/).filter(Boolean).slice(-6).join(" | ")
+      : "(sem log)"
+    partes.push(`log=${JSON.stringify(log.slice(0, 400))}`)
+  } catch (e) { partes.push(`log=(ilegivel: ${e.code || e.message})`) }
+  partes.push(`vivo=${s && s.pid ? processoVivo(s.pid) : "?"}`)
+  return partes.join(" · ")
+}
+
+const processoVivo = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+
 /** Sobe o serviço e REGISTRA o PID para o cleanup — sempre nesta ordem. */
 function subirServico(c) {
   const p = payloadDe(c, ["dev", "--json"], "dev --json")
@@ -223,7 +258,7 @@ test("`dev --json`: documento puro, com o serviço do cenário e PID próprio", 
   assert.equal(s.name, `web-${c.runId}`, "o nome carrega o marcador do cenário")
   assert.match(s.command, new RegExp(c.runId), "o argv do processo carrega o mesmo marcador — ownership provável")
   assert.ok(Number.isInteger(s.pid) && s.pid > 0, "o consumidor precisa do PID para supervisionar")
-  assert.equal(s.status, "ready")
+  assert.equal(s.status, "ready", `o serviço precisa ficar pronto — ${porQueNaoFicouPronto(c, s)}`)
   assert.ok(Number.isInteger(s.port) && s.port > 0)
   assert.match(s.url, /^http:\/\/127\.0\.0\.1:\d+\//, "a URL é local por construção")
 
@@ -239,7 +274,7 @@ test("`dev --json`: o state em disco concorda com o payload", (t) => {
   assert.ok(existsSync(arquivo), "o supervisor precisa persistir o state para `stop` e `logs` acharem")
   const state = JSON.parse(readFileSync(arquivo, "utf-8"))
   assert.equal(state.pid, s.pid, "payload e state precisam falar do MESMO processo")
-  assert.equal(state.status, "ready")
+  assert.equal(state.status, "ready", `o state precisa concordar com o payload — ${porQueNaoFicouPronto(c, s)}`)
 })
 
 // ── Consumidor 2: `stop --json` ────────────────────────────────────────────
