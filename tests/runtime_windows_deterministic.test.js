@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import { MARCA_DO_SUPERVISOR } from "../src/runtime/signal-authorization.js"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
 const imp = (rel) => import(`${pathToFileURL(path.join(repoRoot, rel))}?t=${Date.now()}`)
@@ -83,9 +84,16 @@ test("REGRESSÃO: o erro ESRCH-like de process.kill (POSIX) ainda vira already_g
 
 test("stopService integra a probe: pid morto pós-kill -> already_gone mesmo com taskkill 'falhando'", async () => {
   const { stopAll } = await imp("src/runtime/supervisor.js")
-  const state = [{ name: "web", pid: 999, port: 5173 }]
+  // Registro COMPLETO: desde a Fase 1 do RC2, nenhum sinal sai sem prova de
+  // propriedade. Registro minimo e recusado ANTES do kill, e o teste mediria a
+  // porta em vez da probe de liveness, que e o que ele quer provar.
+  const state = [{
+    name: "web", pid: 999, pgid: 999, port: 5173,
+    startedAt: new Date(Date.now() - 30_000).toISOString(), command: "node servidor.js",
+    runId: "det-run", spawnedBy: MARCA_DO_SUPERVISOR,
+  }]
   const results = stopAll(state, {
-    platform: "win32",
+    platform: "win32", runId: "det-run", getAgeSec: () => 30,
     exec: () => { throw taskkillDeadPidError() },  // taskkill "falha"
     isAlive: () => false,                            // mas o processo morreu
   })
