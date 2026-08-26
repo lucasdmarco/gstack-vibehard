@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, existsSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, existsSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -184,6 +184,34 @@ async function esperarMorte(pid) {
   return { morto: false, estado: estadoDoProcesso(pid) }
 }
 
+/**
+ * CONTENCAO POR CAMINHO REAL, e nao por prefixo textual.
+ *
+ * No macOS, `os.tmpdir()` devolve `/var/folders/...`, e `/var` e um SYMLINK para
+ * `/private/var`. `path.resolve` normaliza `..` e deixa o link INTACTO, entao o
+ * produto -- que resolve o caminho de verdade ao abrir o log -- devolvia
+ * `/private/var/folders/...` enquanto o cenario guardava `/var/folders/...`. Dois
+ * nomes do MESMO diretorio, e um `startsWith` entre eles dava falso.
+ *
+ * O log nunca saiu do sandbox; a comparacao e que estava errada. Isto e defeito
+ * do HARNESS, e por isso o veredito antigo (`test_environment_invalid`) tambem
+ * estava errado: nao havia ambiente invalido nenhum, havia asercao invalida.
+ *
+ * A contencao continua ESTRITA -- resolver o link nao afrouxa nada, so faz os
+ * dois lados falarem do mesmo lugar. E a mensagem passa a imprimir os dois
+ * caminhos ja resolvidos: se algum dia falhar de novo, o log diz ONDE, sem
+ * exigir uma run inteira para descobrir.
+ */
+const caminhoReal = (p) => {
+  try { return realpathSync(path.resolve(p)) }
+  catch { return path.resolve(p) } // ainda nao existe: o textual e o melhor disponivel
+}
+
+const dentroDe = (alvo, raiz) => {
+  const [a, r] = [caminhoReal(alvo), caminhoReal(raiz)]
+  return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep)
+}
+
 // ── Consumidor 1: `dev --json` ─────────────────────────────────────────────
 
 test("`dev --json`: documento puro, com o serviço do cenário e PID próprio", (t) => {
@@ -199,8 +227,8 @@ test("`dev --json`: documento puro, com o serviço do cenário e PID próprio", 
   assert.ok(Number.isInteger(s.port) && s.port > 0)
   assert.match(s.url, /^http:\/\/127\.0\.0\.1:\d+\//, "a URL é local por construção")
 
-  assert.ok(path.resolve(s.log).startsWith(path.resolve(c.raiz)),
-    "test_environment_invalid: o log saiu do sandbox")
+  assert.ok(dentroDe(s.log, c.raiz),
+    `o log precisa ficar no sandbox do cenário — log=${caminhoReal(s.log)} raiz=${caminhoReal(c.raiz)}`)
 })
 
 test("`dev --json`: o state em disco concorda com o payload", (t) => {
