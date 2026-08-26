@@ -141,23 +141,46 @@ function payloadDe(c, args, nome) {
  * de flake sem olhar seria adivinhacao; e cada volta para descobrir custa uma
  * run inteira. Entao o motivo vai junto da falha, sempre.
  */
-function porQueNaoFicouPronto(c, s) {
-  const partes = [`status=${s && s.status}`, `pid=${s && s.pid}`, `porta=${s && s.port}`]
-  const arquivo = s && s.name ? path.join(c.ws, ".gstack", "runtime", `${s.name}.json`) : null
-  try {
-    partes.push(`state=${arquivo && existsSync(arquivo) ? readFileSync(arquivo, "utf-8").slice(0, 300) : "(sem state)"}`)
-  } catch (e) { partes.push(`state=(ilegivel: ${e.code || e.message})`) }
-  try {
-    const log = s && s.log && existsSync(s.log)
-      ? readFileSync(s.log, "utf-8").split(/\r?\n/).filter(Boolean).slice(-6).join(" | ")
-      : "(sem log)"
-    partes.push(`log=${JSON.stringify(log.slice(0, 400))}`)
-  } catch (e) { partes.push(`log=(ilegivel: ${e.code || e.message})`) }
-  partes.push(`vivo=${s && s.pid ? processoVivo(s.pid) : "?"}`)
-  return partes.join(" · ")
+const caminhoDoState = (c, s) => (s.name ? path.join(c.ws, ".gstack", "runtime", `${s.name}.json`) : null)
+
+function lerState(c, s) {
+  const arquivo = caminhoDoState(c, s)
+  if (!arquivo) return "(sem nome de serviço)"
+  if (!existsSync(arquivo)) return "(sem state)"
+  return readFileSync(arquivo, "utf-8").slice(0, 300)
 }
 
-const processoVivo = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+function lerLogDoServico(_c, s) {
+  if (!s.log) return "(payload sem caminho de log)"
+  if (!existsSync(s.log)) return "(log não criado)"
+  const linhas = readFileSync(s.log, "utf-8").split(/\r?\n/).filter(Boolean)
+  return JSON.stringify(linhas.slice(-6).join(" | ").slice(0, 400))
+}
+
+function processoVivo(_c, s) {
+  if (!s.pid) return "(sem pid)"
+  try { process.kill(s.pid, 0); return true } catch { return false }
+}
+
+/** O que se olha, em ordem. Cada sonda e independente: uma falhar nao cala as outras. */
+const SONDAS_DA_PRONTIDAO = Object.freeze([
+  { nome: "status", ler: (_c, s) => s.status },
+  { nome: "pid", ler: (_c, s) => s.pid },
+  { nome: "porta", ler: (_c, s) => s.port },
+  { nome: "state", ler: lerState },
+  { nome: "log", ler: lerLogDoServico },
+  { nome: "vivo", ler: processoVivo },
+])
+
+const valorDaSonda = (sonda, c, s) => {
+  try { return sonda.ler(c, s) }
+  catch (e) { return `(ilegível: ${e.code || e.message})` }
+}
+
+function porQueNaoFicouPronto(c, s) {
+  const alvo = s || {}
+  return SONDAS_DA_PRONTIDAO.map((x) => `${x.nome}=${valorDaSonda(x, c, alvo)}`).join(" · ")
+}
 
 /** Sobe o serviço e REGISTRA o PID para o cleanup — sempre nesta ordem. */
 function subirServico(c) {
