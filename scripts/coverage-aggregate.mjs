@@ -33,7 +33,7 @@ import { createHash } from "node:crypto"
 import { argumentosDoRelatorio, sourceConfigHash, CONFIG_DE_COBERTURA } from "../src/release/coverage-config.js"
 import { vereditoDaAdmissao, inventarioDeFontes, SCHEMA_COMBINADO } from "../src/release/coverage-aggregation.js"
 import { vereditoDaCobertura, METRICAS } from "../src/release/coverage-policy.js"
-import { lerLcov, somar } from "./coverage-gate.mjs"
+import { lerLcov, somar, medirDiff } from "./coverage-gate.mjs"
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const args = process.argv.slice(2)
@@ -193,9 +193,14 @@ function main() {
   const baseline = lerJson(join(RAIZ, ".gstack", "coverage", "baseline.json"), null)
   const exclusoes = lerJson(join(RAIZ, ".gstack", "coverage", "exclusoes.json"), { exclusoes: [] }).exclusoes
 
+  // A COBERTURA DIFERENCIAL sai da MESMA uniao. Medir o diff contra um relatorio
+  // parcial cobraria do codigo novo uma prova que o instrumento nao tinha como
+  // dar -- e foi por isso que ela nasceu desligada aqui, quando o agregador
+  // ainda nao existia.
+  const base = valorDe("--base", "origin/master")
   const veredito = vereditoDaCobertura({
-    baseline, medicao: { totals: totais }, porArquivo, exclusoes,
-    diff: { tocouCodigo: false, totals: {} },
+    baseline, medicao: { totals: totais }, porArquivo, exclusoes, inventario,
+    diff: medirDiff(porArquivo, base),
   })
 
   const recibo = {

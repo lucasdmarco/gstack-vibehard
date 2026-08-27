@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url"
 import {
   razao, caiu, vereditoDoRatchet, vereditoDiferencial, vereditoDaDecisaoTotal,
   vereditoDasExclusoes, vereditoDoInventario, problemasDoBaseline, vereditoDaCobertura,
-  MODULOS_DE_DECISAO_TOTAL, SCHEMA_BASELINE, LIMITES_DIFERENCIAIS,
+  MODULOS_DE_DECISAO_TOTAL, SCHEMA_BASELINE, LIMITES_DIFERENCIAIS, vereditoDaObservabilidade,
 } from "../src/release/coverage-policy.js"
 
 const raiz = path.resolve(import.meta.dirname, "..")
@@ -334,4 +334,45 @@ test("FRONTEIRA: diff que so mexe em linha NAO executavel nao aciona o portao", 
 
   const medido = medirDiff(lerLcov(lcov), "origin/master", diff)
   assert.equal(medido.tocouCodigo, false, "comentario nao e codigo a cobrir")
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Observabilidade — o instrumento alcancou a arvore inteira?
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("CONTROLE NEGATIVO: arquivo FORA da medicao reprova — cegueira nao e ausencia de teste", () => {
+  // O defeito que originou a FASE 1: 54 fontes sumiam da suite cheia e
+  // reapareciam medidas isoladamente, e a media global seguia parecendo saudavel
+  // porque elas nem estavam no denominador.
+  const v = vereditoDaObservabilidade({ naoMedido: ["src/mission/lease.js"], zerado: [] })
+  assert.equal(v.ok, false)
+  assert.equal(v.problemas[0].regra, "fonte_nao_medida")
+  assert.equal(v.problemas[0].alvo, "src/mission/lease.js")
+})
+
+test("observabilidade: arquivo medido com ZERO nao e cegueira — e divida, e passa aqui", () => {
+  // A distincao inteira do inventario: zero por cento e problema de TESTE.
+  assert.equal(vereditoDaObservabilidade({ naoMedido: [], zerado: ["src/x.js", "src/y.js"] }).ok, true)
+})
+
+test("FAIL-CLOSED: sem inventario, a observabilidade nao pode ser afirmada", () => {
+  assert.equal(vereditoDaObservabilidade(null).problemas[0].regra, "inventario_ausente")
+  assert.equal(vereditoDaObservabilidade({}).ok, false)
+})
+
+test("o portao de observabilidade so entra quando ha inventario", () => {
+  // O caminho LOCAL nao roda `--all`, entao seria julgado por uma exigencia que
+  // nao tem como cumprir. Fail-closed vale para quem declara medir a arvore.
+  const semInventario = vereditoDaCobertura({
+    baseline: BASELINE, medicao: { totals: BASELINE.totals }, porArquivo: {}, exclusoes: [],
+  })
+  assert.ok(!semInventario.portoes.some((p) => p.portao === "observabilidade"))
+
+  const comInventario = vereditoDaCobertura({
+    baseline: BASELINE, medicao: { totals: BASELINE.totals }, porArquivo: {}, exclusoes: [],
+    inventario: { naoMedido: ["src/z.js"], zerado: [] },
+  })
+  const portao = comInventario.portoes.find((p) => p.portao === "observabilidade")
+  assert.equal(portao.ok, false)
+  assert.ok(comInventario.problemas.some((p) => p.portao === "observabilidade"))
 })

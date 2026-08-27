@@ -305,13 +305,47 @@ export function problemasDoBaseline(baseline) {
 }
 
 /**
+ * A OBSERVABILIDADE: nenhum arquivo da arvore pode ficar FORA da medicao.
+ *
+ * Com `--all`, o relatorio traz `src/` inteiro, entao um arquivo ausente nao
+ * significa "sem teste" -- significa que o INSTRUMENTO nao o alcancou. Foi
+ * exatamente esse o defeito que originou a FASE 1: 54 fontes sumiam da suite
+ * cheia e reapareciam medidas isoladamente, e a media global seguia parecendo
+ * saudavel porque elas nao estavam nem no denominador.
+ *
+ * Este portao existe para que isso nunca mais passe em silencio, e cobre de
+ * quebra a exigencia "arquivo novo nao pode ficar fora da medicao": um modulo
+ * criado hoje ou aparece com a cobertura que tem, ou reprova aqui.
+ *
+ * NAO confundir com divida: arquivo medido com zero por cento e problema de
+ * TESTE e vive no inventario. Aqui so entra o que a medicao nem viu.
+ */
+export function vereditoDaObservabilidade(inventario) {
+  if (!inventario || !Array.isArray(inventario.naoMedido)) {
+    return {
+      ok: false,
+      problemas: [{
+        regra: "inventario_ausente",
+        motivo: "sem inventario nao da para afirmar que a medicao alcancou a arvore inteira",
+      }],
+    }
+  }
+  const problemas = inventario.naoMedido.map((alvo) => ({
+    alvo,
+    regra: "fonte_nao_medida",
+    motivo: "o arquivo existe na arvore e NAO aparece no relatorio — cegueira do instrumento, nao ausencia de teste",
+  }))
+  return { ok: problemas.length === 0, problemas }
+}
+
+/**
  * O veredito FINAL, juntando os quatro portoes.
  *
  * Fail-closed em bloco: qualquer portao sem material para decidir REPROVA. A
  * ausencia de medicao nunca vale como aprovacao.
  */
 export function vereditoDaCobertura(entrada) {
-  const { baseline, medicao, diff, porArquivo, exclusoes } = entrada || {}
+  const { baseline, medicao, diff, porArquivo, exclusoes, inventario } = entrada || {}
   const portoes = [
     { portao: "baseline", resultado: { ok: problemasDoBaseline(baseline).length === 0, problemas: problemasDoBaseline(baseline) } },
     { portao: "ratchet", resultado: vereditoDoRatchet(baseline, medicao) },
@@ -320,6 +354,9 @@ export function vereditoDaCobertura(entrada) {
     { portao: "decisao_total", resultado: vereditoDaDecisaoTotal(porArquivo) },
   ]
   if (diff && diff.tocouCodigo) portoes.push({ portao: "diferencial", resultado: vereditoDiferencial(diff) })
+  // So entra quando ha inventario: quem chama sem ele (o caminho local, que nao
+  // roda `--all`) nao seria julgado por uma exigencia que nao pode cumprir.
+  if (inventario) portoes.push({ portao: "observabilidade", resultado: vereditoDaObservabilidade(inventario) })
   const problemas = portoes.flatMap((p) => p.resultado.problemas.map((x) => ({ ...x, portao: p.portao })))
   return { ok: problemas.length === 0, problemas, portoes: portoes.map((p) => ({ portao: p.portao, ok: p.resultado.ok })) }
 }
