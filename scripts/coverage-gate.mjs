@@ -207,8 +207,8 @@ function acumularArquivo(a, linhas, totais) {
   return tocou
 }
 
-function medirDiff(porArquivo, base) {
-  const bruto = git(["diff", "--unified=0", `${base}...HEAD`, "--", "src"])
+export function medirDiff(porArquivo, base, brutoInjetado = null) {
+  const bruto = brutoInjetado ?? git(["diff", "--unified=0", `${base}...HEAD`, "--", "src"])
   const tocadas = linhasDoDiff(bruto)
   const totais = { lines: z(), statements: z(), functions: z(), branches: z() }
   let tocouCodigo = false
@@ -217,7 +217,11 @@ function medirDiff(porArquivo, base) {
     if (!a || linhas.size === 0) continue
     if (acumularArquivo(a, linhas, totais)) tocouCodigo = true
   }
-  return { tocouCodigo, totais, arquivos: Object.keys(tocadas).filter((f) => porArquivo[f]) }
+  // `totals`, e nao `totais`: a politica le a chave em ingles, como o resto do
+  // formato lcov. Escrever em portugues aqui fez o portao diferencial reportar
+  // `diff_nao_medido` em TODA execucao -- fail-closed, entao nunca aprovou nada
+  // indevidamente, mas teria bloqueado para sempre.
+  return { tocouCodigo, totals: totais, arquivos: Object.keys(tocadas).filter((f) => porArquivo[f]) }
 }
 
 const lerJson = (p, padrao) => {

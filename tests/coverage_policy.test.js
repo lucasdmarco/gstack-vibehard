@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import {
   razao, caiu, vereditoDoRatchet, vereditoDiferencial, vereditoDaDecisaoTotal,
   vereditoDasExclusoes, vereditoDoInventario, problemasDoBaseline, vereditoDaCobertura,
@@ -271,4 +272,66 @@ test("veredito final: tudo em ordem aprova", () => {
     exclusoes: [EXCLUSAO_OK],
   })
   assert.equal(v.ok, true, JSON.stringify(v.problemas))
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A FRONTEIRA entre o executor e a politica
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * O executor MEDE; a politica JULGA. Entre os dois ha um contrato de formato, e
+ * ele quebrou em silencio: `medirDiff` devolvia a chave `totais` (portugues) e
+ * `vereditoDiferencial` lia `totals` (ingles). Resultado: cobertura diferencial
+ * reportando `diff_nao_medido` em TODA execucao.
+ *
+ * Falhou FECHADO, entao nunca aprovou nada indevidamente -- mas teria bloqueado
+ * o portao para sempre, e o recibo do CI foi o unico lugar onde isso apareceu.
+ *
+ * Os testes de unidade dos dois lados passavam: cada um usava seu proprio
+ * vocabulario. So um teste que ATRAVESSA a fronteira pega isto, e por isso ele
+ * existe.
+ */
+test("FRONTEIRA: o que `medirDiff` devolve e o que a politica sabe julgar", async () => {
+  const { medirDiff, lerLcov } = await import(pathToFileURL(
+    path.join(raiz, "scripts", "coverage-gate.mjs")).href)
+
+  const lcov = [
+    "SF:src/exemplo.js",
+    "FNF:2", "FNH:2",
+    "DA:10,1", "DA:11,1", "DA:12,0",
+    "BRDA:10,0,0,1", "BRDA:10,0,1,1",
+    "end_of_record",
+  ].join("\n")
+
+  const diff = [
+    "--- a/src/exemplo.js",
+    "+++ b/src/exemplo.js",
+    "@@ -9,0 +10,3 @@",
+    "+const a = 1",
+    "+const b = 2",
+    "+const c = 3",
+  ].join("\n")
+
+  const medido = medirDiff(lerLcov(lcov), "origin/master", diff)
+
+  assert.equal(medido.tocouCodigo, true, "tres linhas executaveis novas foram tocadas")
+  const v = vereditoDiferencial(medido)
+  assert.ok(!v.problemas.some((x) => x.regra === "diff_nao_medido"),
+    `a politica precisa conseguir LER a medicao — ${JSON.stringify(v.problemas)}`)
+
+  // 2 de 3 linhas cobertas = 66%, abaixo do piso de 90%: o portao morde.
+  assert.equal(v.ok, false, "diff mal coberto continua reprovando")
+  assert.equal(v.problemas[0].regra, "diff_abaixo_do_piso")
+})
+
+test("FRONTEIRA: diff que so mexe em linha NAO executavel nao aciona o portao", async () => {
+  const { medirDiff, lerLcov } = await import(pathToFileURL(
+    path.join(raiz, "scripts", "coverage-gate.mjs")).href)
+
+  const lcov = ["SF:src/exemplo.js", "FNF:1", "FNH:1", "DA:10,1", "end_of_record"].join("\n")
+  // linha 99 nao aparece em nenhum `DA:` — comentario, import, chave solta
+  const diff = ["--- a/src/exemplo.js", "+++ b/src/exemplo.js", "@@ -98,0 +99,1 @@", "+// so um comentario"].join("\n")
+
+  const medido = medirDiff(lerLcov(lcov), "origin/master", diff)
+  assert.equal(medido.tocouCodigo, false, "comentario nao e codigo a cobrir")
 })
