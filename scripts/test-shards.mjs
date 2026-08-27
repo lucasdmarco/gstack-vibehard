@@ -147,12 +147,43 @@ function rodarArquivo(arquivo, { timeoutMs }) {
         ...contagens(saida),
         // A SAIDA DO QUE FALHOU, no proprio recibo. Sem isto o shard dizia QUAL
         // arquivo caiu e obrigava a REPRODUZIR para saber por que -- e reproduzir
-        // e mais caro justamente no caso que so acontece no CI. Cauda, nao tudo:
-        // o resumo do node vive no fim, e recibo nao pode virar despejo de log.
-        output: (code === 0 && !signal) ? null : saida.split("\n").slice(-60).join("\n"),
+        // e mais caro justamente no caso que so acontece no CI.
+        output: (code === 0 && !signal) ? null : recorteDaFalha(saida),
       })
     })
   })
+}
+
+/**
+ * O RECORTE DE UMA FALHA: o bloco do que caiu, mais o resumo do fim.
+ *
+ * A versao anterior guardava so as ultimas 60 linhas, apostando que "o resumo do
+ * node vive no fim". Isso vale para as CONTAGENS, e nao para a MENSAGEM: o
+ * reporter TAP imprime o bloco YAML do teste que falhou INLINE, no ponto em que
+ * ele caiu, e um arquivo com muitos testes depois da falha empurra a mensagem
+ * para fora da janela.
+ *
+ * Custou uma run inteira para descobrir: o `unhealthy` do
+ * `runtime_supervisor_json_contract` no ubuntu tinha diagnostico completo
+ * anexado -- status, pid, porta, state, log, liveness -- e o recibo entregou o
+ * meio de um diff, sem uma palavra do motivo. Diagnostico que existe e nao chega
+ * e o mesmo que nao existir.
+ *
+ * Agora guarda a partir do PRIMEIRO `not ok`, com folga antes, mais as ultimas
+ * linhas (onde vivem as contagens). Continua sendo recorte, e nao despejo: um
+ * recibo que vira log inteiro para de ser lido.
+ */
+const LINHAS_DO_BLOCO = 120
+const LINHAS_DO_FIM = 12
+
+export function recorteDaFalha(saida, limite = LINHAS_DO_BLOCO) {
+  const linhas = String(saida).split("\n")
+  const i = linhas.findIndex((l) => /^\s*not ok \d+/.test(l))
+  if (i < 0) return linhas.slice(-60).join("\n")
+  const inicio = Math.max(0, i - 4)
+  const bloco = linhas.slice(inicio, inicio + limite)
+  const fim = linhas.slice(-LINHAS_DO_FIM)
+  return [...bloco, "  … (recorte: bloco da falha + fim)", ...fim].join("\n")
 }
 
 /**

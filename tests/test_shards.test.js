@@ -224,3 +224,40 @@ test("MUTATION CONTROL: um agregador que só olha exit code aceita TODOS os caso
       `${c.nome}: o agregador correto precisa RECUSAR`)
   }
 })
+
+/**
+ * O RECORTE DA FALHA -- o recibo precisa CHEGAR com o motivo.
+ *
+ * Custou uma run inteira de CI: o `unhealthy` do
+ * `runtime_supervisor_json_contract` no ubuntu tinha diagnostico completo
+ * anexado a asercao -- status, pid, porta, state, log, liveness -- e o recibo do
+ * shard entregou o MEIO DE UM DIFF, sem uma palavra do motivo. A cauda de 60
+ * linhas apostava que "o resumo do node vive no fim": verdade para as CONTAGENS,
+ * falso para a MENSAGEM, que o reporter TAP imprime inline, no ponto da falha.
+ *
+ * Diagnostico que existe e nao chega e o mesmo que nao existir.
+ */
+test("recorteDaFalha: a MENSAGEM chega mesmo com centenas de linhas depois dela", async () => {
+  const { recorteDaFalha } = await imp()
+  const linhas = [
+    ...Array.from({ length: 10 }, (_, i) => `ok ${i + 1} - antes`),
+    `not ok 11 - o serviço precisa ficar pronto — status=unhealthy · pid=123 · log=\"EADDRINUSE\"`,
+    "  ---", "  error: 'o motivo real'", "  ...",
+    ...Array.from({ length: 200 }, (_, i) => `ok ${i + 12} - depois`),
+    "# tests 211", "# fail 1",
+  ]
+  const r = recorteDaFalha(linhas.join("\n"))
+  assert.match(r, /status=unhealthy/, "a mensagem da asserção precisa sobreviver ao recorte")
+  assert.match(r, /o motivo real/, "o bloco YAML da falha vem junto")
+  assert.match(r, /# fail 1/, "e o resumo do fim, onde vivem as contagens")
+})
+
+test("recorteDaFalha: sem `not ok`, cai na cauda — morte sem resumo continua legível", async () => {
+  // O caso do runner morto: nao ha `not ok` nenhum, e o que interessa e o que
+  // estava em voo quando o processo sumiu.
+  const { recorteDaFalha } = await imp()
+  const linhas = Array.from({ length: 300 }, (_, i) => `ok ${i + 1} - passou`)
+  const r = recorteDaFalha(linhas.join("\n"))
+  assert.equal(r.split("\n").length, 60, "cauda de 60 quando não há bloco de falha")
+  assert.match(r, /ok 300 - passou/)
+})
