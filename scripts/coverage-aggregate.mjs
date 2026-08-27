@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
 import { argumentosDoRelatorio, sourceConfigHash, CONFIG_DE_COBERTURA } from "../src/release/coverage-config.js"
 import { vereditoDaAdmissao, inventarioDeFontes, SCHEMA_COMBINADO } from "../src/release/coverage-aggregation.js"
-import { vereditoDaCobertura, METRICAS } from "../src/release/coverage-policy.js"
+import { vereditoDaCobertura, METRICAS, SCHEMA_BASELINE } from "../src/release/coverage-policy.js"
 import { lerLcov, somar, medirDiff } from "./coverage-gate.mjs"
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -164,7 +164,79 @@ const lerJson = (p, padrao) => {
   catch { return padrao }
 }
 
+/**
+ * DERIVA o baseline de um recibo combinado JA AUDITADO.
+ *
+ * Separado do caminho de julgamento de proposito, e nunca chamado pelo CI: um
+ * portao que escreve o proprio piso quando falha e um portao que sempre passa.
+ * O fluxo e deliberadamente humano -- roda-se o CI diagnostico, baixa-se o
+ * artefato, LE-SE o que ele diz, e so entao se ancora.
+ *
+ * O baseline nao e aprovacao retroativa. Ele registra o que era verdade num
+ * commit especifico, com Node, c8 e configuracao nomeados, e a DIVIDA daquele
+ * momento escrita por extenso -- para que subir seja obrigacao futura e descer
+ * seja recusa imediata.
+ */
+export function baselineDoRecibo(recibo, { arquivo }) {
+  const i = recibo.identidade
+  return {
+    schema: SCHEMA_BASELINE,
+    // O que foi MEDIDO. Em run de `pull_request` este e o commit de MERGE que o
+    // GitHub cria, e nao a ponta do branch -- por isso o `treeHash` vem junto:
+    // cobertura e funcao da ARVORE, e a arvore e a mesma que a suite rodou.
+    derivedFromCommit: i.commit,
+    treeHash: i.treeHash,
+    node: i.nodeVersion,
+    c8: i.c8Version,
+    os: recibo.osDaMedicao || "ubuntu-latest",
+    comando: "c8 report --all --include=src (uniao dos 4 shards ubuntu)",
+    include: [...CONFIG_DE_COBERTURA.include],
+    exclude: [...CONFIG_DE_COBERTURA.exclude],
+    sourceConfigHash: recibo.sourceConfigHash,
+    shardManifestHash: i.shardManifestHash,
+    shards: i.shards,
+    reciboCombinadoHash: hashDeArquivo(arquivo),
+    lcovHash: recibo.lcovHash,
+    totals: recibo.totals,
+    // A DIVIDA INICIAL, por extenso. Sem isto o baseline diria so "estava
+    // assim" e nao "estava assim, e ISTO e o que falta".
+    dividaInicial: {
+      arquivosSemNenhumaCobertura: recibo.inventario.zerado,
+      fontesNaoMedidas: recibo.inventario.naoMedido,
+      modulosDeDecisaoIncompletos: problemasDeDecisao(recibo),
+    },
+    ancoradoEm: new Date().toISOString(),
+  }
+}
+
+const problemasDeDecisao = (recibo) => recibo.veredito.problemas
+  .filter((x) => x.portao === "decisao_total")
+  .map((x) => ({ alvo: x.alvo, regra: x.regra, branches: x.medido || null }))
+
+function emitirBaseline(caminhoDoRecibo, saida) {
+  const recibo = lerJson(caminhoDoRecibo, null)
+  if (!recibo || recibo.etapa !== "combinado") {
+    console.error(`[baseline] ${caminhoDoRecibo} não é um recibo combinado — nada a ancorar`)
+    return 1
+  }
+  const b = baselineDoRecibo(recibo, { arquivo: caminhoDoRecibo })
+  escrever(saida, b)
+  console.log(`[baseline] ancorado em ${saida}`)
+  console.log(`[baseline] commit=${b.derivedFromCommit.slice(0, 7)} tree=${b.treeHash.slice(0, 7)} ${b.node} ${b.c8}`)
+  for (const m of METRICAS) console.log(`  ${m.padEnd(11)}: ${b.totals[m].covered}/${b.totals[m].total}`)
+  console.log(`  dívida: ${b.dividaInicial.arquivosSemNenhumaCobertura.length} arquivo(s) sem cobertura, `
+    + `${b.dividaInicial.modulosDeDecisaoIncompletos.length} módulo(s) de decisão incompleto(s)`)
+  return 0
+}
+
 function main() {
+  // O EMISSOR sai antes de qualquer medicao: ancorar le um recibo pronto, nao
+  // produz um. Misturar os dois abriria a porta para o portao se auto-aprovar.
+  const deRecibo = valorDe("--emitir-baseline")
+  if (deRecibo) {
+    return emitirBaseline(deRecibo, valorDe("--out", join(RAIZ, ".gstack", "coverage", "baseline.json")))
+  }
+
   const dirArtefatos = valorDe("--artefatos", join(RAIZ, "artefatos-cobertura"))
   const tempDir = valorDe("--temp", join(RAIZ, "coverage", "raw-unido"))
   const reportDir = valorDe("--report", join(RAIZ, "coverage"))

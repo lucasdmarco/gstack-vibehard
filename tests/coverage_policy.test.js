@@ -15,7 +15,7 @@ const contagem = (covered, total) => ({ covered, total })
 const totais = (l, f, b) => ({ lines: l, statements: l, functions: f, branches: b })
 
 const BASELINE = {
-  schema: SCHEMA_BASELINE, commit: "abc1234", node: "v22.11.0", os: "linux-x64",
+  schema: SCHEMA_BASELINE, derivedFromCommit: "abc1234", treeHash: "t0pdead", node: "v22.11.0", os: "linux-x64",
   comando: "c8 --include=src node --test", include: ["src"],
   totals: totais(contagem(25859, 47018), contagem(627, 4105), contagem(1810, 2379)),
 }
@@ -232,7 +232,7 @@ test("os modulos de decisao total EXISTEM no repo — lista que aponta para o va
 // ─────────────────────────────────────────────────────────────────────────────
 
 test("CONTROLE NEGATIVO: baseline sem proveniencia e recusado — numero anonimo nao e medicao", () => {
-  for (const campo of ["commit", "node", "os", "comando", "include"]) {
+  for (const campo of ["derivedFromCommit", "treeHash", "node", "os", "comando", "include"]) {
     const b = { ...BASELINE, [campo]: undefined }
     const problemas = problemasDoBaseline(b)
     assert.ok(problemas.some((p) => p.regra === "proveniencia_incompleta" && p.campo === campo),

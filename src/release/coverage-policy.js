@@ -274,7 +274,14 @@ function problemaDoInventario(nome, base, atual) {
 }
 
 /** Os campos de proveniencia que um baseline PRECISA carregar para valer. */
-export const CAMPOS_DA_PROVENIENCIA = Object.freeze(["commit", "node", "os", "comando", "include"])
+export const CAMPOS_DA_PROVENIENCIA = Object.freeze([
+  // `derivedFromCommit`, e nao `commit`: o nome diz que o numero foi DERIVADO de
+  // um estado, e nao que ele pertence ao commit atual. Em run de `pull_request`
+  // o medido e o commit de MERGE que o GitHub cria, e chamar isso de "o commit"
+  // faria o recibo afirmar algo que a ponta do branch nao sustenta. O `treeHash`
+  // acompanha porque cobertura e funcao da ARVORE.
+  "derivedFromCommit", "treeHash", "node", "os", "comando", "include",
+])
 
 /**
  * O baseline e utilizavel? Numero sem proveniencia nao e medicao.
