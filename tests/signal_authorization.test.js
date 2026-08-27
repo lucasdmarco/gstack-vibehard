@@ -236,3 +236,130 @@ test("MUTATION CONTROL: com o caso CORRIGIDO, a mesma chamada é autorizada", ()
     assert.equal(r.authorized, true, `o caminho legítimo deixou de passar: ${r.reason}`)
   }
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE A — os dois ramos que faltavam na porta de autorização
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * IDENTIDADE QUE DIVERGE SEM DIZER POR QUÊ.
+ *
+ * `confere: false` é o veredito; `motivo` é a explicação, e ela é OPCIONAL — o
+ * observador pode saber que não bate sem saber dizer no que. O fallback existe
+ * para esse caso, e ele importa: uma recusa de segurança que sai com
+ * `undefined` na mensagem é uma recusa que ninguém consegue investigar.
+ *
+ * CLASSIFICAÇÃO: caminho válido (mensagem de uma recusa de segurança).
+ */
+test("recusa por identidade SEM motivo declarado ainda diz o que houve", () => {
+  const r = autorizacaoDeSinal(registro(), ctx({ identidade: { confere: false } }))
+  assert.equal(r.authorized, false, "identidade que não confere NUNCA autoriza")
+  assert.equal(r.rule, "identidade_nao_confere")
+  assert.match(r.reason, /divergente/, "sem `motivo`, a recusa cai no rótulo genérico")
+  assert.doesNotMatch(r.reason, /undefined|null/, "a mensagem não pode vazar ausência de campo")
+})
+
+test("recusa por identidade COM motivo preserva o motivo observado", () => {
+  // O par do teste acima: quando há explicação, ela precisa chegar inteira.
+  const r = autorizacaoDeSinal(registro(), ctx({
+    identidade: { confere: false, motivo: "idade observada 9999s, registrada 30s" },
+  }))
+  assert.equal(r.authorized, false)
+  assert.match(r.reason, /idade observada 9999s/)
+})
+
+/**
+ * SEM PLATAFORMA INJETADA, VALE A PLATAFORMA REAL.
+ *
+ * As regras `grupo_alheio` e `identidade_nao_observada` são POR PLATAFORMA: em
+ * POSIX o sinal alcança um GRUPO, no Windows não. Quem chama sem declarar
+ * plataforma tem que ser julgado pela máquina onde está rodando — cair num
+ * default fixo faria a porta aplicar as regras do SO errado, que é o pior
+ * desfecho possível para um portão de autorização.
+ *
+ * CLASSIFICAÇÃO: condição específica de SO, resolvida por adapter injetável —
+ * o teste não depende de rodar em POSIX nem em Windows, e afirma o contrato nos
+ * dois casos a partir da plataforma real.
+ */
+test("sem `platform` no contexto, a porta usa a plataforma REAL do processo", () => {
+  const semPlataforma = { runId: "111-abcdef12", selfPid: 999, identidade: identidadeOk }
+  const alheio = registro({ pgid: 777 }) // pgid ≠ pid
+
+  const r = autorizacaoDeSinal(alheio, semPlataforma)
+  const comPlataformaReal = autorizacaoDeSinal(alheio, { ...semPlataforma, platform: process.platform })
+
+  assert.deepEqual({ ...r }, { ...comPlataformaReal },
+    "omitir `platform` precisa dar o MESMO veredito que declarar a plataforma real")
+
+  // E o veredito precisa ser o correto PARA ESTA plataforma, não um default:
+  if (process.platform === "win32") {
+    assert.equal(r.authorized, true, "no Windows o sinal não alcança grupo — `pgid` alheio não recusa")
+  } else {
+    assert.equal(r.authorized, false, "em POSIX `kill(-pid)` mata o GRUPO — pgid alheio precisa recusar")
+    assert.equal(r.rule, "grupo_alheio")
+  }
+})
+
+/**
+ * MUTATION CONTROL da porta de segurança.
+ *
+ * Se alguém trocar `ctx.platform || process.platform` por um default fixo
+ * `"win32"`, a regra `grupo_alheio` deixa de disparar em POSIX e o supervisor
+ * volta a matar grupos alheios. O teste acima morre nesse mutante SOMENTE em
+ * POSIX; este aqui mata o mutante em QUALQUER plataforma, porque afirma a
+ * assimetria inteira com plataforma explícita nos dois lados.
+ */
+test("MUTAÇÃO: a assimetria POSIX/Windows do `grupo_alheio` é o contrato, não um default", () => {
+  const alheio = registro({ pgid: 777 })
+  const base = { runId: "111-abcdef12", selfPid: 999, identidade: identidadeOk }
+
+  const posix = autorizacaoDeSinal(alheio, { ...base, platform: "linux" })
+  assert.equal(posix.authorized, false, "POSIX: `kill(-pid)` alcança o grupo — recusa obrigatória")
+  assert.equal(posix.rule, "grupo_alheio")
+
+  const win = autorizacaoDeSinal(alheio, { ...base, platform: "win32" })
+  assert.equal(win.authorized, true, "Windows: sem raio de grupo, exigir `pgid` seria recusa fabricada")
+
+  assert.notEqual(posix.authorized, win.authorized,
+    "se os dois dessem o mesmo veredito, um default fixo passaria neste teste")
+})
+
+/**
+ * OBSERVAR UM REGISTRO QUE NÃO EXISTE.
+ *
+ * `identidadeObservada` é chamada pelo supervisor com o que estiver no state, e
+ * state pode ter sido truncado, apagado no meio da escrita ou nunca gravado. Sem
+ * registro não há `startedAt`, sem `startedAt` não há idade esperada, e sem idade
+ * esperada NÃO HÁ COMPARAÇÃO POSSÍVEL.
+ *
+ * O contrato é recusar, e não devolver `confere: true` por ausência de prova
+ * contrária. Este é o caso em que o fail-closed mais importa: um registro
+ * ausente é exatamente o que um PID reutilizado produziria.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança.
+ */
+test("identidade de um registro AUSENTE não confere — ausência não é conformidade", () => {
+  for (const svc of [null, undefined, {}]) {
+    const r = identidadeObservada(svc, { idadeSegundos: 30, agoraMs: AGORA })
+    assert.equal(r.confere, false, `${JSON.stringify(svc)} não pode conferir`)
+    assert.match(r.motivo, /startedAt/, "a recusa precisa nomear o que faltou")
+  }
+})
+
+test("MUTAÇÃO: registro ausente que 'confere' passaria PID reutilizado por nosso", () => {
+  // O mutante: trocar a recusa por `confere: true` quando não há baseline. Com
+  // ele, o `stop` mataria um PID que o SO reciclou para outro dono — o cenário
+  // que a porta inteira existe para impedir.
+  const semRegistro = identidadeObservada({}, { idadeSegundos: 30, agoraMs: AGORA })
+  const comRegistro = identidadeObservada(registro(), { idadeSegundos: 30, agoraMs: AGORA })
+
+  assert.equal(comRegistro.confere, true, "pré-condição: com registro e idade batendo, confere")
+  assert.notEqual(semRegistro.confere, comRegistro.confere,
+    "sem registro precisa ser DIFERENTE de com registro — senão a observação não observa nada")
+
+  // E a porta precisa RECUSAR o sinal com essa identidade, não só marcá-la.
+  const r = autorizacaoDeSinal(registro(), ctx({ identidade: semRegistro }))
+  assert.equal(r.authorized, false)
+  assert.equal(r.rule, "identidade_nao_confere")
+})
+
