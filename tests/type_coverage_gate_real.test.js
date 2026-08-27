@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { cleanupTmp } from "./helpers/tmp.js"
+import { cleanupTmp, flagTempDirIsolado } from "./helpers/tmp.js"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
 
@@ -45,10 +45,15 @@ function buildFixture(tmp) {
 }
 
 function runC8(tmp, extraArgs) {
-  const args = ["--include=src", "--check-coverage", ...extraArgs, "node", "run.mjs"]
+  // `flagTempDirIsolado` PRIMEIRO: sem ela o `c8` usa `NODE_V8_COVERAGE` como
+  // temp dir e o LIMPA -- e sob medicao esse diretorio e o do shard, entao este
+  // teste apagaria os despejos de quem rodou antes dele. Tirar a variavel do
+  // `env` NAO resolve: o Node a re-injeta nos filhos. Medido; ver o helper.
+  const args = [flagTempDirIsolado(tmp), "--include=src", "--check-coverage", ...extraArgs, "node", "run.mjs"]
+  const opts = { cwd: tmp, encoding: "utf-8", timeout: 30000 }
   return isWin
-    ? execFileSync("cmd.exe", ["/c", c8Bin, ...args], { cwd: tmp, encoding: "utf-8", timeout: 30000 })
-    : execFileSync(c8Bin, args, { cwd: tmp, encoding: "utf-8", timeout: 30000 })
+    ? execFileSync("cmd.exe", ["/c", c8Bin, ...args], opts)
+    : execFileSync(c8Bin, args, opts)
 }
 
 test("CONTROLE NEGATIVO: c8 --check-coverage FALHA de verdade (exit != 0) quando o threshold não é atingido", () => {

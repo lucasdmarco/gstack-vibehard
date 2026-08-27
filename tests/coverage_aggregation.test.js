@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, copyF
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { cleanupTmp } from "./helpers/tmp.js"
+import { cleanupTmp, flagTempDirIsolado } from "./helpers/tmp.js"
 import {
   vereditoDaAdmissao, problemasDoManifesto, inventarioDeFontes,
   CAMPOS_DE_IDENTIDADE, CAMPOS_OBRIGATORIOS,
@@ -65,6 +65,8 @@ function relatar(dir, tempDir, reportDir) {
   const argv = argumentosDoRelatorio({ tempDir, reportDir, reporters: ["json-summary"] })
   // `c8.cmd` nao spawna com shell:false no Windows (EINVAL) -- mesmo padrao de
   // `type_coverage_gate_real.test.js` e dos outros que chamam binario de npm.
+  // `argumentosDoRelatorio` ja emite `--temp-directory` apontando para o
+  // fixture, e e SO isso que impede o `c8` de limpar o diretorio do shard.
   const opts = { cwd: dir, timeout: 120000, stdio: ["ignore", "pipe", "pipe"] }
   if (isWin) execFileSync("cmd.exe", ["/c", c8Bin, ...argv], opts)
   else execFileSync(c8Bin, argv, opts)
@@ -266,4 +268,49 @@ test("o agregador e o manifesto de shard EXISTEM e são executáveis", () => {
     assert.equal(existsSync(path.join(raiz, "scripts", s)), true, `${s} precisa existir`)
   }
   void pathToFileURL
+})
+
+test("GUARD: todo teste que invoca `c8` isola o `--temp-directory`", () => {
+  // O defeito era INVISIVEL: o `c8` limpa o diretorio do shard, a suite continua
+  // verde, e a cobertura sai menor do que a real. Um baseline ancorado nisso
+  // viraria piso, e o portao passaria a defender um numero que nunca foi
+  // verdade.
+  //
+  // O guard olha a FLAG e nao o ambiente de proposito: tirar
+  // `NODE_V8_COVERAGE` do `env` do filho nao funciona -- o Node a re-injeta na
+  // arvore de processos, que e o mesmo mecanismo que faz a medicao por shard
+  // alcancar netos.
+  const dir = path.join(raiz, "tests")
+  const arquivos = readdirSync(dir).filter((f) => f.endsWith(".test.js"))
+  const suspeitos = arquivos.filter((f) => {
+    const src = readFileSync(path.join(dir, f), "utf-8")
+    if (!/c8Bin/.test(src)) return false
+    return !/--temp-directory|flagTempDirIsolado|argumentosDoRelatorio/.test(src)
+  })
+  assert.deepEqual(suspeitos, [],
+    "quem invoca `c8` precisa passar `--temp-directory` — senão apaga os despejos do shard")
+})
+
+test("CONTROLE DIRETO: `c8` com `--temp-directory` NÃO toca no diretório do shard", () => {
+  // O controle que fecha o achado, e que reprova se alguém tirar a flag.
+  const dir = mkdtempSync(path.join(tmpdir(), "gstack-c8-isola-"))
+  try {
+    const shard = path.join(dir, "shard-raw")
+    mkdirSync(shard, { recursive: true })
+    for (const i of [1, 2, 3]) writeFileSync(path.join(shard, `coverage-falso-${i}.json`), "{}", "utf-8")
+
+    const proj = path.join(dir, "proj")
+    mkdirSync(path.join(proj, "src"), { recursive: true })
+    writeFileSync(path.join(proj, "src", "l.mjs"), "export function m(x) { return x > 0 ? 1 : 2 }\n", "utf-8")
+    writeFileSync(path.join(proj, "run.mjs"), 'import { m } from "./src/l.mjs"\nm(1)\n', "utf-8")
+
+    const args = [flagTempDirIsolado(proj), "--include=src", "node", "run.mjs"]
+    const opts = { cwd: proj, encoding: "utf-8", timeout: 60000, env: { ...process.env, NODE_V8_COVERAGE: shard } }
+    if (isWin) execFileSync("cmd.exe", ["/c", c8Bin, ...args], opts)
+    else execFileSync(c8Bin, args, opts)
+
+    const sobreviventes = readdirSync(shard).filter((f) => f.startsWith("coverage-falso-"))
+    assert.equal(sobreviventes.length, 3,
+      "o `c8` limpou o diretório do shard — os despejos dos testes anteriores foram destruídos")
+  } finally { cleanupTmp(dir) }
 })
