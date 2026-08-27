@@ -113,9 +113,15 @@ test("coverage:ci real: o portao nao foi enfraquecido nem ganhou valvula de esca
   assert.doesNotMatch(gate, /process\.exit\(\s*0\s*\)\s*\/\/\s*ignora/i,
     "nenhuma saida zero deliberada apos reprovacao")
 
+  // No CI o portao e o AGREGADOR: a medicao acontece dentro dos quatro shards
+  // do Ubuntu e a uniao decide. `coverage:ci` continua sendo o caminho LOCAL.
   const wf = readFileSync(path.join(repoRoot, ".github", "workflows", "test.yml"), "utf-8")
-  const passo = wf.slice(wf.indexOf("npm run coverage:ci"))
-  assert.doesNotMatch(passo.slice(0, 200), /continue-on-error/,
+  assert.match(wf, /coverage-aggregate\.mjs/, "o CI precisa rodar o agregador")
+  const i = wf.indexOf("coverage-aggregate.mjs")
+  // A CHAVE YAML, nao a mencao: o proprio comentario do job escreve
+  // "Sem `continue-on-error`" para registrar a decisao, e procurar a palavra
+  // crua reprovaria a documentacao dela. O que nao pode existir e a chave.
+  assert.doesNotMatch(wf.slice(Math.max(0, i - 800), i + 800), /^\s*continue-on-error\s*:/m,
     "o passo do CI nao pode continuar apos a reprovacao do portao")
 })
 
