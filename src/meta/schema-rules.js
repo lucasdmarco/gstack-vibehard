@@ -88,5 +88,20 @@ export const doVocabulario = (campo, vocabulario) => ({
   problem: (v) => `${campo} fora do vocabulário: ${JSON.stringify(v[campo])}`,
 })
 
-/** Guarda comum a todo validador: o que não é objeto não tem campos. */
-export const naoEhObjeto = (v) => !v || typeof v !== "object"
+/**
+ * Guarda comum a todo validador: o que não é REGISTRO não tem campos.
+ *
+ * ARRAY NÃO É REGISTRO, e a exclusão é o ponto. `typeof [] === "object"`, então
+ * a versão anterior deixava arrays atravessarem toda guarda de schema do
+ * projeto — 59 pontos de validação. O estrago não era teórico:
+ * `revogarLease([])` NÃO LANÇAVA e devolvia `{ ...[], revocation: {...} }`, um
+ * objeto perfeitamente plausível que parece uma lease revogada e não é lease
+ * nenhuma. `consumirBudget([])` e `renovarLease([])` estouravam com `TypeError`
+ * de propriedade indefinida, mandando investigar o lugar errado em vez de dizer
+ * "isto não é uma lease".
+ *
+ * Uma guarda que aceita uma categoria inteira de não-registros não é guarda: é
+ * uma promessa. Schemas descrevem campos NOMEADOS, e nenhum deles jamais quis
+ * um array como portador desses campos.
+ */
+export const naoEhObjeto = (v) => !v || typeof v !== "object" || Array.isArray(v)
