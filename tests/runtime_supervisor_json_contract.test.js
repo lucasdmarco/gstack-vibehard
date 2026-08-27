@@ -60,6 +60,34 @@ function snapshot(raiz) {
 }
 
 /** Ambiente descartável + workspace com um serviço fixture marcado por `runId`. */
+/**
+ * O TETO DE PRONTIDAO -- e por que ele nao e 20 segundos.
+ *
+ * Este cenario roda com `NODE_DISABLE_COMPILE_CACHE=1`, e isso NAO e acidente:
+ * sem ele o proprio Node grava o cache de compilacao no TMPDIR do sandbox, e a
+ * prova de ISOLAMENTO -- que conta escritas -- mediria o runtime em vez do
+ * produto. O preco e que TODA invocacao de `node` aqui paga compilacao inteira,
+ * sempre.
+ *
+ * MEDIDO no CI, e a medicao e o argumento: na run 33024738099 (ubuntu) o teste
+ * 1 estourou os 20s e devolveu `unhealthy`, enquanto o teste 2 -- que sobe outro
+ * servico e tambem exige `ready` -- ficou pronto em 668ms. Mesmo arquivo, mesma
+ * maquina, mesmo segundo. O que separa os dois e ser o PRIMEIRO: cache de
+ * arquivo frio, `node` sem cache de compilacao e runner sob carga. Na run
+ * anterior o mesmo padrao caiu no macOS, e no ubuntu passou -- ele acerta o
+ * runner mais lento da rodada, e nao um SO especifico.
+ *
+ * Levantar o teto NAO afrouxa asercao nenhuma: `ready` continua obrigatorio, e
+ * `unhealthy` continua reprovando. O teto e quanto tempo o HARNESS concede para
+ * o cenario ficar de pe -- pre-condicao, nao contrato de desempenho do produto.
+ * Este arquivo nunca mediu latencia de subida, e passar a reprovar por ela seria
+ * inventar um requisito que ninguem escreveu.
+ *
+ * Continua BOUNDED de proposito: servico que nunca sobe precisa falhar, e nao
+ * pendurar a suite.
+ */
+const TETO_DE_PRONTIDAO_SEG = 60
+
 function cenario(t) {
   const runId = `gstackproof-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
   const pidsCriados = []
@@ -77,7 +105,7 @@ function cenario(t) {
         command: ["node", "srv.mjs", "--gstack-proof", runId],
         cwd: ".",
         port: { preferred: 6600 + Math.floor(Math.random() * 300), env: "E2E_PORT", autoAllocate: true },
-        health: { readiness: { type: "http", path: "/", timeoutSeconds: 20 } },
+        health: { readiness: { type: "http", path: "/", timeoutSeconds: TETO_DE_PRONTIDAO_SEG } },
       }],
     }, null, 2))
   } catch (e) {
