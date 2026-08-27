@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {
   emitirLease, autorizacaoDaLease, consumirBudget, revogarLease, renovarLease,
   renewLease, revokeLease, origemDaLinhagem, DIMENSOES_DE_BUDGET, MOTIVOS_DE_NEGACAO,
+  congelarValidada,
 } from "../src/mission/lease.js"
 import { problemasDaLease, acaoCobertaPelaLease } from "../src/meta/mission-schemas.js"
 
@@ -269,4 +270,210 @@ test("a mesma sequência com os mesmos ids produz leases IDÊNTICAS", () => {
 test("os aliases em inglês são a MESMA função — não uma segunda implementação", () => {
   assert.equal(renewLease, renovarLease)
   assert.equal(revokeLease, revogarLease)
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE A — os ramos que faltavam na lease
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * O RELÓGIO REAL, quando ninguém injeta um.
+ *
+ * Todo teste daqui injeta `agora` para ser determinístico, e por isso o caminho
+ * que a PRODUÇÃO usa — `new Date()` — nunca era exercitado. A lease carimba
+ * `issuedAt`, `revokedAt` e o `issuedAt` da renovação, e cada um desses carimbos
+ * é o que permite auditar QUANDO alguém autorizou. Um carimbo ausente ou
+ * malformado transformaria a auditoria em adivinhação.
+ *
+ * CLASSIFICAÇÃO: caminho válido (o caminho de produção, aliás).
+ */
+test("sem relógio injetado, os carimbos usam a hora REAL e são ISO válidos", () => {
+  const antes = Date.now()
+  const l = emitirLease({ ...base(), agora: null })
+  const depois = Date.now()
+
+  const emitido = Date.parse(l.issuedAt)
+  assert.ok(Number.isFinite(emitido), `\`issuedAt\` precisa ser ISO legível: ${l.issuedAt}`)
+  assert.ok(emitido >= antes - 1000 && emitido <= depois + 1000,
+    "o carimbo tem que ser DESTE instante, não de um default fixo")
+
+  const r = revogarLease(l, { motivo: "teste", agora: null })
+  const revogado = Date.parse(r.revocation.revokedAt)
+  assert.ok(Number.isFinite(revogado), "`revokedAt` precisa ser ISO legível")
+  assert.ok(revogado >= emitido, "revogar não pode acontecer ANTES de emitir")
+
+  const n = renovarLease(l, { expiresAt: TARDE, agora: null })
+  assert.ok(Number.isFinite(Date.parse(n.issuedAt)), "a renovação também carimba")
+  assert.notEqual(n.leaseId, l.leaseId, "renovar cria lease NOVA")
+})
+
+/**
+ * VALIDADE AUSENTE não é validade infinita.
+ *
+ * `expiresAt` nulo ou ausente cai no `??`, e o `Date.parse("")` que resulta é
+ * `NaN` — recusa. O contrário seria uma lease que nunca expira, concedida por
+ * OMISSÃO de campo, que é exatamente o tipo de permissão implícita que este
+ * módulo inteiro existe para impedir.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança.
+ */
+test("lease sem `expiresAt` é RECUSADA — ausência de validade não é validade eterna", () => {
+  for (const expiresAt of [null, undefined, ""]) {
+    assert.throws(() => emitirLease({ ...base(), expiresAt }),
+      /não pode ser emitida/, `expiresAt=${JSON.stringify(expiresAt)} deveria recusar`)
+  }
+})
+
+test("renovação sem `expiresAt` é RECUSADA pelo mesmo motivo", () => {
+  const l = lease()
+  for (const expiresAt of [null, undefined, ""]) {
+    assert.throws(() => renovarLease(l, { expiresAt }),
+      /expiresAt/, `renovar com expiresAt=${JSON.stringify(expiresAt)} deveria recusar`)
+  }
+})
+
+/**
+ * BUDGET AUSENTE OU PARCIAL — `null` não é zero, e ausente não é ilimitado.
+ *
+ * `autorizacaoDaLease` lê o budget de uma lease que pode ter vindo de disco, de
+ * uma versão anterior do schema, ou de um estado truncado. Os três fallbacks
+ * (`lease.budget`, `b.limit`, `b.consumed`) são o que impede uma leitura assim
+ * de estourar — e o comportamento tem que ser o MESMO que o de uma lease com
+ * budget vazio: sem teto declarado, não há teto a ultrapassar.
+ *
+ * A distinção que importa: teto AUSENTE (`null`) libera; teto ZERO recusa. Um
+ * código que tratasse os dois igual daria budget infinito a quem pediu teto zero.
+ *
+ * CLASSIFICAÇÃO: caminho válido (leitura defensiva de estado externo).
+ */
+test("budget SEM `limit` e SEM `consumed` não declara teto — e `budget: {}` É schema-válido", () => {
+  // O §25.1 exige o CAMPO `budget`, e não a estrutura interna dele. Um budget
+  // vazio atravessa a validação e chega ao cálculo de teto -- e ali os fallbacks
+  // precisam se comportar como "nenhum teto declarado", nunca como teto zero.
+  const l = lease()
+  const parcial = Object.freeze({ ...l, budget: Object.freeze({}) })
+  assert.deepEqual(problemasDaLease(parcial), [],
+    "pré-condição: `budget: {}` precisa ser schema-válido, senão este ramo é inalcançável")
+
+  const r = autorizacaoDaLease(parcial, acao({ cost: { tokens: 999999 } }), { agora: DEPOIS })
+  assert.equal(r.authorized, true, `sem teto declarado nada é ultrapassado — ${JSON.stringify(r)}`)
+
+  // e as duas metades do fallback, uma de cada vez
+  for (const b of [{ limit: {} }, { consumed: {} }]) {
+    const meio = Object.freeze({ ...l, budget: Object.freeze(b) })
+    assert.equal(autorizacaoDaLease(meio, acao({ cost: { tokens: 5 } }), { agora: DEPOIS }).authorized, true,
+      `budget parcial ${JSON.stringify(b)} não declara teto`)
+  }
+})
+
+test("CONTROLE NEGATIVO: teto ZERO recusa — `null` e `0` NÃO são a mesma coisa", () => {
+  // O par do teste acima, e o que impede a leitura defensiva de virar buraco:
+  // se `null` (sem teto) e `0` (teto de nada) fossem tratados igual, pedir teto
+  // zero concederia budget infinito.
+  const comZero = emitirLease(base({ budget: { tokens: 0 } }))
+  const r = autorizacaoDaLease(comZero, acao({ cost: { tokens: 1 } }), { agora: DEPOIS })
+  assert.equal(r.authorized, false, "teto zero é teto — 1 token já ultrapassa")
+  assert.equal(r.reason, "budget_estourado")
+  assert.ok(MOTIVOS_DE_NEGACAO.includes(r.reason), "o motivo vem do vocabulário fechado")
+
+  const semTeto = autorizacaoDaLease(lease({ budget: {} }), acao({ cost: { tokens: 1 } }), { agora: DEPOIS })
+  assert.equal(semTeto.authorized, true, "sem teto declarado, o MESMO pedido passa")
+})
+
+/**
+ * CONSUMO SEM LEASE.
+ *
+ * Registrar gasto contra `null` significaria contabilizar consumo que nenhuma
+ * autorização cobre. O erro é o contrato: quem perdeu a lease no caminho precisa
+ * parar ali, e não seguir gastando sem registro.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança.
+ */
+test("consumo, revogação e renovação SEM lease são recusados, não tolerados", () => {
+  for (const naoLease of [null, undefined, "lease", 42, []]) {
+    assert.throws(() => consumirBudget(naoLease, { tokens: 1 }), /consumo sem lease/,
+      `consumirBudget(${JSON.stringify(naoLease)}) deveria recusar`)
+    assert.throws(() => revogarLease(naoLease, { motivo: "x" }), /revogação sem lease/,
+      `revogarLease(${JSON.stringify(naoLease)}) deveria recusar`)
+    assert.throws(() => renovarLease(naoLease, { expiresAt: TARDE }), /renovação sem lease/,
+      `renovarLease(${JSON.stringify(naoLease)}) deveria recusar`)
+  }
+})
+
+test("MUTAÇÃO: consumo sem lease que devolvesse objeto vazio esconderia gasto real", () => {
+  // O mutante: trocar o `throw` por `return {}`. O gasto aconteceu no mundo, e o
+  // registro existe para acompanhá-lo — engolir a chamada faria a lease mentir
+  // sobre o que foi consumido, e o teto seguinte seria calculado sobre ficção.
+  let lancou = false
+  try { consumirBudget(null, { tokens: 50 }) } catch { lancou = true }
+  assert.equal(lancou, true, "a chamada TEM que interromper o fluxo, não devolver algo plausível")
+
+  // e o caminho válido continua registrando de verdade
+  const l = lease()
+  const depois = consumirBudget(l, { tokens: 50 })
+  assert.equal(depois.budget.consumed.tokens, 50, "com lease, o consumo é registrado")
+})
+
+/**
+ * A ORIGEM DE UMA LINHAGEM QUE AINDA NÃO TEM LINHAGEM.
+ *
+ * Numa lease recém-emitida, `lineage` é vazia — e a origem é ela mesma. O ramo
+ * existe para que "a primeira aprovação que alguém deu" tenha resposta desde o
+ * primeiro instante, e não só depois da primeira renovação.
+ *
+ * CLASSIFICAÇÃO: caminho válido.
+ */
+test("origem de lease NOVA é ela mesma; depois de renovar, é a primeira da cadeia", () => {
+  const l = lease()
+  assert.deepEqual(l.lineage, [], "pré-condição: lease nova não tem linhagem")
+  assert.equal(origemDaLinhagem(l), l.leaseId, "sem linhagem, a origem é a própria lease")
+
+  const n1 = renovarLease(l, { expiresAt: TARDE, agora: DEPOIS })
+  assert.equal(origemDaLinhagem(n1), l.leaseId, "renovar preserva a origem")
+
+  const n2 = renovarLease(n1, { expiresAt: TARDE, agora: DEPOIS })
+  assert.equal(origemDaLinhagem(n2), l.leaseId,
+    "duas renovações depois, a origem continua sendo a PRIMEIRA aprovação")
+  assert.deepEqual(n2.lineage, [l.leaseId, n1.leaseId], "a cadeia inteira fica registrada")
+})
+
+/**
+ * A PÓS-CONDIÇÃO dos construtores, exercitada diretamente.
+ *
+ * Ela é inalcançável pela API pública — `problemaDaEmissao` e
+ * `RENOVACAO_IMPOSSIVEL` recusam antes, e tudo que passa por eles produz lease
+ * válida. Isso não a torna dispensável: ela protege contra mudança futura em
+ * `fronteiraDe`, `escopoDe` ou `budgetInicial` que passe a produzir registro
+ * incompleto. Extraída, ela vira exercitável sem precisar de uma entrada
+ * impossível.
+ *
+ * CLASSIFICAÇÃO: código de defesa em profundidade, tornado testável por refatoração.
+ */
+test("a pós-condição RECUSA registro que não satisfaz o §25.1, e diz qual construtor", () => {
+  const incompleta = { leaseId: "x", missionId: "m1" } // faltam quase todos os campos
+  assert.throws(() => congelarValidada(incompleta, "lease"), /lease não satisfaz o §25.1/)
+  assert.throws(() => congelarValidada(incompleta, "renovação"), /renovação não satisfaz o §25.1/,
+    "o rótulo tem que dizer QUAL construtor falhou — os dois mandam investigar lugares diferentes")
+})
+
+test("a pós-condição CONGELA o que aprova — lease mutável seria autorização editável", () => {
+  const l = lease()
+  const congelada = congelarValidada({ ...l }, "lease")
+  assert.equal(Object.isFrozen(congelada), true)
+  assert.deepEqual(problemasDaLease(congelada), [])
+})
+
+test("budget com `limit` mas SEM a dimensão em `consumed` conta gasto ZERO", () => {
+  // O ramo `(b.consumed || {})[d] || 0`: teto declarado obriga a comparar, e a
+  // dimensão ausente em `consumed` significa "ainda não gastou nada" — nunca
+  // `undefined`, que envenenaria a soma e faria o teto passar a comparar `NaN`.
+  const l = lease()
+  const semConsumed = Object.freeze({ ...l, budget: Object.freeze({ limit: Object.freeze({ tokens: 10 }) }) })
+
+  const cabe = autorizacaoDaLease(semConsumed, acao({ cost: { tokens: 5 } }), { agora: DEPOIS })
+  assert.equal(cabe.authorized, true, "5 de 10, com gasto zero, cabe")
+
+  const estoura = autorizacaoDaLease(semConsumed, acao({ cost: { tokens: 11 } }), { agora: DEPOIS })
+  assert.equal(estoura.authorized, false, "11 de 10 estoura — o teto continua sendo teto")
+  assert.equal(estoura.reason, "budget_estourado")
 })
