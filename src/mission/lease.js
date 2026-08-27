@@ -78,8 +78,30 @@ export function emitirLease({ missionId, authority, boundary, scope, budget, exp
     // distingue uma lease nova de uma prorrogação disfarçada.
     lineage: Object.freeze([]),
   }
+  return congelarValidada(lease, "lease")
+}
+
+/**
+ * A POS-CONDICAO dos construtores: o que sai daqui satisfaz o §25.1.
+ *
+ * Estava duplicada e INLINE nos dois construtores, e nos dois casos era
+ * inalcancavel pela API publica -- `problemaDaEmissao` e `RENOVACAO_IMPOSSIVEL`
+ * recusam antes, e o que passa por eles sempre produz lease valida. Ramo
+ * inalcancavel numa porta de decisao e pior que inutil: sugere ao leitor um caso
+ * que ele precisa considerar e que nao existe.
+ *
+ * A saida NAO foi apagar a defesa. Ela protege contra mudanca futura em
+ * `fronteiraDe`, `escopoDe` ou `budgetInicial` que passe a produzir registro
+ * incompleto, e apagar isso trocaria uma garantia por silencio. Extraida para
+ * uma funcao, ela vira EXERCITAVEL: chama-se com um registro invalido e observa-
+ * se a recusa, sem precisar de uma entrada impossivel.
+ *
+ * `rotulo` existe para a mensagem dizer QUAL construtor falhou -- "lease" ou
+ * "renovacao" mandam investigar lugares diferentes.
+ */
+export function congelarValidada(lease, rotulo) {
   const doSchema = problemasDaLease(lease)
-  if (doSchema.length > 0) throw new Error(`lease não satisfaz o §25.1: ${doSchema.join("; ")}`)
+  if (doSchema.length > 0) throw new Error(`${rotulo} não satisfaz o §25.1: ${doSchema.join("; ")}`)
   return Object.freeze(lease)
 }
 
@@ -187,9 +209,21 @@ function expirouOuMudou(lease, agora, contexto) {
   return leaseAindaVale(lease, ctx, Date.parse(agora)).ok === false
 }
 
-/** Alguma dimensão com teto declarado seria ultrapassada por esta ação? */
+/**
+ * Alguma dimensão com teto declarado seria ultrapassada por esta ação?
+ *
+ * `lease.budget` SEM fallback, de propósito. Esta função só roda depois de
+ * `lease_invalida` na tabela `NEGACOES`, e o §25.1 exige o campo `budget` — uma
+ * lease sem ele nunca chega aqui. O `|| {}` que existia era inalcançável, e
+ * código inalcançável numa porta de decisão é pior que inútil: sugere um caso
+ * que o leitor precisa considerar e que não existe.
+ *
+ * O que a estrutura INTERNA do budget pode ser continua aberto: `budget: {}` é
+ * schema-válido, e é por isso que `tetoDe` e `gastoDe` mantêm os fallbacks
+ * deles — aqueles SÃO alcançáveis, e há teste medindo cada um.
+ */
 function estouraBudget(lease, acao) {
-  const b = lease.budget || {}
+  const b = lease.budget
   const pedido = acao.cost || {}
   return DIMENSOES_DE_BUDGET.some((d) => ultrapassa(b, pedido, d))
 }
@@ -277,9 +311,7 @@ export function renovarLease(lease, { expiresAt, agora = null, authority = null,
     budget: lease.budget,
     lineage: Object.freeze([...lease.lineage, lease.leaseId]),
   }
-  const doSchema = problemasDaLease(nova)
-  if (doSchema.length > 0) throw new Error(`renovação não satisfaz o §25.1: ${doSchema.join("; ")}`)
-  return Object.freeze(nova)
+  return congelarValidada(nova, "renovação")
 }
 
 const RENOVACAO_IMPOSSIVEL = Object.freeze([
