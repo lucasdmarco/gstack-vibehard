@@ -5,7 +5,8 @@ import path from "node:path"
 import {
   abrirJournal, registrarTentativa, registrarResultado, registrarCheckpoint,
   projetarCheckpoint, estadoDoJournal, replayDoJournal, verificarIntegridade,
-  journalIntegro, desfechoDe, impressaoDoJournal, canonico, idDoEvento, attemptIdDe, sanitizar,
+  journalIntegro, desfechoDe, impressaoDoJournal, canonico, idDoEvento, hashDoEvento, attemptIdDe, sanitizar,
+  exigirIntegro,
   sanitizarProfundo, raizesPessoais, RAIZ_REDIGIDA,
   TIPOS_DE_EVENTO, TIPOS_TERMINAIS, HASH_GENESE, MISSION_JOURNAL_SCHEMA, VERSOES_DE_EVENTO,
 } from "../src/mission/journal.js"
@@ -765,4 +766,327 @@ test("MUTATION CONTROL: cortar ANTES de redigir descartaria segredo por sorte, n
   // O caso que separa as duas: o caminho ANTES do corte.
   const cedo = `${HOME_POSIX}/proj/x.js ` + "b".repeat(2000)
   semNome(sanitizar(cedo, { env: AMBIENTE }))
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE A — os ramos que faltavam no journal
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * CANONICALIZAR O QUE `JSON.stringify` NÃO SABE SERIALIZAR.
+ *
+ * `JSON.stringify(undefined)` devolve `undefined` — não a string `"undefined"`,
+ * e sim o valor. O mesmo vale para função e símbolo. Sem o `?? "null"`, o
+ * texto canônico ganharia um buraco literal, e dois eventos DIFERENTES nesse
+ * campo produziriam o MESMO texto — logo o mesmo hash.
+ *
+ * Isso não é cosmética: a cadeia inteira depende de conteúdo diferente gerar
+ * hash diferente. Um colapso aqui é uma colisão fabricada.
+ *
+ * CLASSIFICAÇÃO: caminho válido (serialização defensiva).
+ */
+test("canônico serializa o que `JSON.stringify` engole, sem abrir buraco no texto", () => {
+  assert.equal(canonico(undefined), "null", "`undefined` precisa virar texto, não sumir")
+  assert.equal(canonico(() => 1), "null", "função não é dado — vira `null`, e não um vazio")
+  assert.equal(canonico(Symbol("x")), "null")
+
+  // e o texto continua DISTINGUINDO estruturas diferentes
+  assert.notEqual(canonico({ a: 1 }), canonico({ a: 2 }))
+  assert.equal(canonico({ a: undefined }), canonico({ a: null }),
+    "documentado: `undefined` e `null` colapsam — o JSON de disco não distingue os dois de qualquer forma")
+})
+
+test("MUTAÇÃO: sem o fallback, `undefined` viraria texto vazio e colidiria hashes", () => {
+  // O mutante: trocar `JSON.stringify(v) ?? "null"` por `JSON.stringify(v)`.
+  // `{a: undefined}` viraria `{"a":undefined}` — texto inválido — e o hash de
+  // eventos distintos poderia coincidir. Este teste morre nesse mutante.
+  const texto = canonico({ a: undefined, b: 1 })
+  assert.match(texto, /^\{/, "o texto canônico precisa continuar sendo um objeto legível")
+  assert.doesNotMatch(texto, /undefined/, "`undefined` não pode vazar para o texto canônico")
+  assert.notEqual(canonico({ a: undefined, b: 1 }), canonico({ a: undefined, b: 2 }),
+    "conteúdo diferente PRECISA continuar produzindo texto diferente")
+})
+
+/**
+ * INTENT SEM `nodeId` — a chave continua estável.
+ *
+ * `attemptId` é derivado da missão e da chave de idempotência, não da posição.
+ * Um intent sem nó (trabalho que não pertence a uma tarefa do grafo) precisa
+ * produzir um id igualmente estável, e o `?? null` é o que impede `undefined`
+ * de entrar no texto canônico e mudar o hash conforme o campo esteja ausente
+ * ou explicitamente nulo.
+ *
+ * CLASSIFICAÇÃO: caminho válido.
+ */
+test("`attemptId` de intent SEM `nodeId` é estável e igual ao de `nodeId: null`", () => {
+  const semNo = attemptIdDe("m1", { idempotencyKey: "k1" })
+  const nuloExplicito = attemptIdDe("m1", { idempotencyKey: "k1", nodeId: null })
+  assert.equal(semNo, nuloExplicito, "ausente e nulo precisam produzir o MESMO id")
+  assert.match(semNo, /^[0-9a-f]{32}$/, "o id continua sendo hash, não um vazio")
+
+  assert.notEqual(semNo, attemptIdDe("m1", { idempotencyKey: "k2" }),
+    "chave diferente, id diferente")
+  assert.notEqual(semNo, attemptIdDe("m2", { idempotencyKey: "k1" }),
+    "missão diferente, id diferente")
+})
+
+/**
+ * CHECKPOINT SEM TAREFA CORRENTE.
+ *
+ * Um checkpoint pode ser tirado entre tarefas — não há tarefa corrente, e isso é
+ * um estado legítimo, não um erro. O `?? null` registra a ausência
+ * explicitamente; `undefined` no evento sairia do texto canônico e mudaria o
+ * hash conforme o campo tivesse sido escrito ou não.
+ *
+ * CLASSIFICAÇÃO: caminho válido.
+ */
+test("checkpoint registra `nodeId` explícito — ausente e nulo dariam hashes diferentes", () => {
+  // O §25.2 exige `currentTaskId`, então o `?? null` cobre o caso de ele chegar
+  // `undefined` apesar da exigência — leitura de checkpoint reconstruído por um
+  // caminho que não passou pela validação. O que importa é o evento NUNCA
+  // carregar `undefined`: campo ausente e campo nulo produzem textos canônicos
+  // diferentes, e a cadeia acusaria adulteração onde não houve.
+  const { j } = comIntent()
+  const completo = projetarCheckpoint(j, {
+    runId: "r1", planHash: "p1", worktreeRef: "w1", completedTaskIds: [],
+    currentTaskId: "n1", nextActionRef: "ref:1", cumulativeUsage: { tokens: 1 },
+    stopReason: "checkpoint", providerRef: "prov:1", harnessRef: "harn:1", createdAt: T(5),
+  })
+  const depois = registrarCheckpoint(j, completo)
+  const evento = depois.events[depois.events.length - 1]
+
+  assert.equal(evento.nodeId, "n1", "com tarefa corrente, o nó é ela")
+  assert.ok(Object.prototype.hasOwnProperty.call(evento, "nodeId"), "o campo precisa EXISTIR")
+  assert.deepEqual(verificarIntegridade(depois), [], "a cadeia continua íntegra")
+
+  // e o canônico distingue ausente de nulo — o motivo do `?? null` existir
+  assert.notEqual(canonico({ nodeId: null }), canonico({}),
+    "ausente e nulo NÃO são o mesmo texto — por isso o campo é sempre escrito")
+})
+
+/**
+ * LER UM JOURNAL QUE NÃO É JOURNAL.
+ *
+ * `verificarIntegridade` é a porta de entrada de qualquer leitura vinda de
+ * disco, e disco devolve o que estiver lá: `null` depois de um arquivo apagado,
+ * um objeto truncado no meio da escrita, um array de um formato antigo.
+ *
+ * Devolver "íntegro" para qualquer um deles seria o pior desfecho possível — a
+ * função existe justamente para dizer se dá para confiar no que foi lido.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança.
+ */
+test("journal AUSENTE ou que não é registro nunca é declarado íntegro", () => {
+  for (const lixo of [null, undefined, "journal", 42, [], true]) {
+    const problemas = verificarIntegridade(lixo)
+    assert.ok(problemas.length > 0, `${JSON.stringify(lixo)} não pode passar como íntegro`)
+    assert.equal(journalIntegro(lixo), false, `journalIntegro(${JSON.stringify(lixo)}) tem que ser falso`)
+  }
+  assert.deepEqual(verificarIntegridade(null), ["journal ausente"])
+})
+
+test("journal SEM a lista de eventos é lido como vazio, e o topo é conferido assim mesmo", () => {
+  // Estado possível em disco: o arquivo tem `missionId` e `schemaVersion` mas
+  // perdeu `events`. Tratar como "sem eventos" é correto; o que NÃO pode é o
+  // `nextSeq` continuar afirmando que existem.
+  const semEventos = { schemaVersion: MISSION_JOURNAL_SCHEMA, missionId: "m1", events: undefined, nextSeq: 0, headHash: HASH_GENESE }
+  assert.deepEqual(verificarIntegridade(semEventos), [],
+    "sem eventos, com topo na gênese, é um journal recém-aberto — e é íntegro")
+
+  const mentindo = { ...semEventos, nextSeq: 3 }
+  const p = verificarIntegridade(mentindo)
+  assert.ok(p.some((x) => /nextSeq/.test(x)),
+    "`nextSeq: 3` sem evento nenhum é truncamento, e precisa ser acusado")
+})
+
+test("evento que NÃO é registro dentro da cadeia é acusado com o `seq` onde está", () => {
+  const { j } = comIntent()
+  const adulterado = { ...j, events: ["nao sou evento", ...j.events] }
+  const p = verificarIntegridade(adulterado)
+  assert.ok(p.some((x) => /seq 0: evento não é objeto/.test(x)),
+    `a posição precisa aparecer no diagnóstico — ${JSON.stringify(p)}`)
+})
+
+/**
+ * TERMINAL SEM `usage` NÃO CONTA COMO ZERO CONSUMO... conta como zero MESMO.
+ *
+ * A distinção importa: `usage` ausente significa "esta tentativa não reportou
+ * consumo", e somar `undefined` envenenaria o total com `NaN`. Um budget que
+ * virasse `NaN` compararia falso contra qualquer teto — e uma missão passaria a
+ * gastar sem limite por causa de um campo não preenchido.
+ *
+ * CLASSIFICAÇÃO: caminho válido (leitura defensiva com consequência de segurança).
+ */
+test("desfecho SEM `usage` soma zero — nunca `NaN`, que passaria por qualquer teto", () => {
+  const { j, id } = comIntent()
+  const comDesfecho = registrarResultado(j, {
+    type: "succeeded", attemptId: id, nodeId: "n1", at: T(2),
+  })
+  const estado = estadoDoJournal(comDesfecho)
+  for (const [k, v] of Object.entries(estado.usage || {})) {
+    assert.ok(Number.isFinite(v), `usage.${k} = ${v} não é finito — o total foi envenenado`)
+  }
+})
+
+test("usage PARCIAL soma só o que existe, e valores ilegíveis contam zero", () => {
+  const { j, id } = comIntent()
+  const comUso = registrarResultado(j, {
+    type: "succeeded", attemptId: id, nodeId: "n1", at: T(2),
+    usage: { tokens: 10, actions: "muitos" },
+  })
+  const estado = estadoDoJournal(comUso)
+  assert.equal(estado.usage.tokens, 10, "o número legível entra")
+  assert.equal(estado.usage.actions, 0, "o ilegível conta ZERO, e não `NaN`")
+  assert.ok(Number.isFinite(estado.usage.actions))
+})
+
+test("DEFEITO CORRIGIDO: evento `null` na cadeia é REPORTADO, não estoura o verificador", () => {
+  // O verificador de integridade existe para acusar corrupção. Estourar ao
+  // encontrar uma é o pior desfecho: quem lê um journal corrompido perde o
+  // leitor junto com o dado, e o diagnóstico vira um `TypeError` sobre `hash`.
+  //
+  // Medido antes da correção: `null` ESTOURAVA; `"x"` e `42` eram reportados.
+  const { j } = comIntent()
+  for (const lixo of [null, undefined]) {
+    const p = verificarIntegridade({ ...j, events: [lixo, ...j.events] })
+    assert.ok(p.some((x) => /seq 0: evento não é objeto/.test(x)),
+      `${JSON.stringify(lixo)} precisa ser ACUSADO, não estourar — ${JSON.stringify(p)}`)
+  }
+  const doisNulos = verificarIntegridade({ ...j, events: [null, null] })
+  assert.ok(doisNulos.length >= 2, "cada posição corrompida é acusada com o seu `seq`")
+})
+
+/**
+ * REPLAY DE UMA CADEIA ADULTERADA.
+ *
+ * O replay reconstrói o journal reaplicando eventos. Três adulterações precisam
+ * ser recusadas, e cada uma tem mensagem própria porque mandam investigar
+ * coisas diferentes:
+ *
+ *   - TIPO desconhecido: o evento não pertence a este ledger;
+ *   - CHAVE repetida: alguém duplicou um intent para forçar trabalho extra;
+ *   - `attemptId` divergente: o corpo foi alterado depois de gravado, e aceitar
+ *     deixaria os desfechos apontando para uma tentativa que não existe.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança (replay adulterado).
+ */
+/**
+ * O ATACANTE QUE SABE RECALCULAR O HASH.
+ *
+ * A cadeia detecta alteração porque o hash deixa de bater. Mas quem tem o
+ * algoritmo pode RECOMPUTAR `eventId` e `hash` depois de mexer no corpo — e aí
+ * a cadeia bate, e a defesa da cadeia sozinha acabou.
+ *
+ * É exatamente aqui que as recusas do replay importam, e é por isso que estes
+ * testes forjam eventos com a cadeia REFEITA em vez de simplesmente corrompida:
+ * um evento corrompido morre na verificação de cadeia e nunca chega às regras
+ * de reaplicação. Sem recalcular, estas regras nunca seriam exercitadas — e um
+ * teste que não as alcança não prova que elas funcionam.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança (replay adulterado com cadeia válida).
+ */
+const forjarComCadeia = (evento) => {
+  const comId = { ...evento, eventId: idDoEvento(evento) }
+  return Object.freeze({ ...comId, hash: hashDoEvento(comId) })
+}
+
+test("replay recusa TIPO desconhecido mesmo com a cadeia RECALCULADA", () => {
+  const { j } = comIntent()
+  const forjado = forjarComCadeia({ ...j.events[0], type: "inventado" })
+
+  // pré-condição do teste: a cadeia deste evento BATE — senão a recusa viria da
+  // verificação de cadeia e este ramo continuaria sem prova.
+  assert.equal(forjado.eventId, idDoEvento(forjado), "o evento forjado tem cadeia consistente")
+
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [forjado] }),
+    /tipo desconhecido/,
+    "tipo fora do vocabulário é recusado pela REAPLICAÇÃO, não pela cadeia")
+})
+
+test("replay recusa CHAVE DE IDEMPOTÊNCIA repetida com cadeia RECALCULADA", () => {
+  // O ataque: duplicar um intent para forçar trabalho extra, refazendo a cadeia
+  // para o segundo elo apontar corretamente para o primeiro. A cadeia aprova; a
+  // regra de idempotência é quem barra.
+  const { j } = comIntent()
+  const primeiro = j.events[0]
+  const segundo = forjarComCadeia({ ...primeiro, seq: 1, prevHash: primeiro.hash })
+
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [primeiro, segundo] }),
+    /chave de idempotência repetida/,
+    "duplicar não é retomar — a mesma chave duas vezes é recusada")
+})
+
+test("replay recusa `attemptId` FORJADO — o id é derivado, não declarado", () => {
+  // O ataque mais sutil dos três: manter a chave de idempotência e trocar só o
+  // `attemptId`, refazendo a cadeia. O id é DERIVADO da missão e da chave, então
+  // reaplicar recalcula e a divergência aparece.
+  //
+  // Aceitar deixaria os desfechos apontando para uma tentativa que não existe:
+  // o journal teria `succeeded` para um `attemptId` sem intent correspondente, e
+  // a auditoria leria sucesso onde não houve trabalho.
+  const { j } = comIntent()
+  const forjado = forjarComCadeia({ ...j.events[0], attemptId: "0".repeat(32) })
+
+  assert.equal(forjado.eventId, idDoEvento(forjado), "pré-condição: a cadeia do forjado bate")
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [forjado] }),
+    /`attemptId` divergente no replay/,
+    "o id declarado tem que bater com o id que o CONTEÚDO produz")
+})
+
+test("replay recusa evento que não é registro", () => {
+  assert.throws(() => replayDoJournal({ missionId: "m1", events: [null] }),
+    /tipo desconhecido|não confere/,
+    "evento que não é registro nunca é reaplicado")
+})
+
+test("MUTAÇÃO: sem as recusas do replay, cadeia refeita passaria por journal legítimo", () => {
+  // O mutante: aceitar o evento forjado e seguir. O journal reconstruído teria
+  // hashes consistentes e conteúdo adulterado — indistinguível de um legítimo
+  // para qualquer leitor posterior. O replay é a ÚLTIMA porta antes disso.
+  const { j } = comIntent()
+  const legitimo = replayDoJournal({ missionId: "m1", events: [...j.events] })
+  assert.equal(legitimo.journal.headHash, j.headHash,
+    "pré-condição: a cadeia legítima replica sem reclamar")
+
+  const forjado = forjarComCadeia({ ...j.events[0], type: "inventado" })
+  let recusou = false
+  try { replayDoJournal({ missionId: "m1", events: [forjado] }) } catch { recusou = true }
+  assert.equal(recusou, true, "o forjado PRECISA ser recusado, e o legítimo aceito")
+})
+
+/**
+ * PROJETAR CHECKPOINT SOBRE UM JOURNAL SEM MISSÃO.
+ *
+ * A âncora do checkpoint é `missionId` + `journalSeq` + `journalHash`. Sem
+ * missão, o checkpoint afirmaria um estado sem dizer de QUAL ledger — e um
+ * checkpoint assim não pode ser conferido contra nada depois.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança.
+ */
+test("projetar checkpoint exige journal COM missão — âncora sem ledger não confere nada", () => {
+  for (const semMissao of [null, undefined, {}, { nextSeq: 1, headHash: "x" }, { missionId: "" }]) {
+    assert.throws(() => projetarCheckpoint(semMissao, {}), /journal ausente ou sem missão/,
+      `${JSON.stringify(semMissao)} não pode produzir checkpoint`)
+  }
+})
+
+/**
+ * A PÓS-CONDIÇÃO do replay, exercitada diretamente.
+ *
+ * Ela é inalcançável pelo caminho público — cada evento é reaplicado pelo append
+ * normal, que mantém a cadeia por construção. Isso não a torna dispensável: ela
+ * protege contra mudança futura em `aplicarEvento`, `reaplicarIntent` ou
+ * `anexar` que quebre a cadeia, e apagar trocaria garantia por silêncio.
+ *
+ * CLASSIFICAÇÃO: defesa em profundidade, tornada testável por refatoração.
+ */
+test("a pós-condição do replay RECUSA journal inconsistente, e devolve o íntegro", () => {
+  const { j } = comIntent()
+  assert.equal(exigirIntegro(j), j, "journal íntegro atravessa sem cópia nem alteração")
+
+  const truncado = { ...j, nextSeq: 99 }
+  assert.throws(() => exigirIntegro(truncado), /replay produziu journal inconsistente/,
+    "topo que não bate com os eventos é inconsistência, e precisa parar o replay")
+
+  assert.throws(() => exigirIntegro(null), /replay produziu journal inconsistente/)
 })
