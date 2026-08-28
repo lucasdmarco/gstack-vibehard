@@ -486,7 +486,13 @@ export function verificarIntegridade(journal) {
   let esperadoPrev = HASH_GENESE
   for (const [i, e] of (journal.events || []).entries()) {
     problemas.push(...problemasDoElo(e, i, esperadoPrev, journal.missionId))
-    esperadoPrev = e.hash
+    // `e && e.hash`: o elo seguinte precisa de um `prevHash` esperado mesmo
+    // quando ESTE elo não é um registro. Sem a guarda, um `null` na lista
+    // ESTOURAVA aqui com `TypeError` — e o verificador de integridade, que
+    // existe justamente para REPORTAR corrupção, morria ao encontrar uma.
+    // Medido: `null` estourava; `"x"` e `42` eram reportados. Um journal
+    // corrompido no ponto errado derrubava o leitor em vez de ser acusado.
+    esperadoPrev = e && e.hash
   }
   problemas.push(...problemasDoTopo(journal, esperadoPrev))
   return problemas
