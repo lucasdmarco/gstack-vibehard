@@ -29,6 +29,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { chaveDaCelula } from "./support-matrix.js"
 import { problemasDaCelula } from "../meta/prd52-schemas.js"
+import { naoEhObjeto } from "../meta/schema-rules.js"
 
 export const MATRIX_INTAKE_SCHEMA = "gstack.matrix-intake.v1"
 
@@ -74,8 +75,15 @@ const sha256 = (texto) => `sha256:${createHash("sha256").update(texto).digest("h
 /** O major do Node, do jeito que a grade do workflow o escreve. */
 export const majorDoNode = (versao) => String(versao || "").replace(/^v/, "").split(".")[0]
 
-/** O oraculo passou neste resultado? */
-const oraculoOk = (resultado, nome) => (resultado.checks || []).some((c) => c.nome === nome && c.ok === true)
+/**
+ * O oraculo passou neste resultado?
+ *
+ * `resultado.checks` SEM fallback: o unico chamador (`reciboSustentado`) so
+ * chega aqui com `nomes.length > 0`, e esses nomes SAIRAM de
+ * `oraculosDoRecibo`, que os leu dos proprios checks. Resultado sem checks
+ * produz lista vazia e o `every` nunca roda. O `|| []` era inalcancavel.
+ */
+const oraculoOk = (resultado, nome) => resultado.checks.some((c) => c.nome === nome && c.ok === true)
 
 /**
  * O recibo se sustenta? Exige ao menos UM oraculo e que todos tenham passado.
@@ -131,7 +139,7 @@ const plataformaDe = (relatorio) => String(relatorio.os || "").split("/")[0]
 const arquiteturaDe = (relatorio) => String(relatorio.os || "").split("/")[1] || "x64"
 
 export function problemasDoRelatorio(relatorio) {
-  if (!relatorio || typeof relatorio !== "object") return ["relatorio nao e objeto"]
+  if (naoEhObjeto(relatorio)) return ["relatorio nao e objeto"]
   return REGRAS_DO_RELATORIO.filter((r) => r.when(relatorio)).map((r) => r.problem(relatorio))
 }
 
@@ -214,7 +222,19 @@ const filhosDe = (dir) => readdirSync(dir, { withFileTypes: true })
   .filter((e) => e.isFile() && ehRelatorio(e.name))
   .map((e) => ({ file: e.name, path: join(dir, e.name) }))
 
-const lerTexto = (p) => { try { return readFileSync(p, "utf-8") } catch { return null } }
+/**
+ * O texto de um relatorio, ou `null` quando ele nao pode ser lido.
+ *
+ * EXPORTADA para ser exercitavel: o `catch` guarda uma corrida REAL -- o arquivo
+ * some entre o `readdir` e o `readFileSync`, o que acontece quando o CI ainda
+ * esta escrevendo artefatos no diretorio -- e essa corrida nao se reproduz de
+ * forma portavel num teste. Chamar a funcao com um caminho inexistente exercita
+ * o mesmo ramo sem depender de timing.
+ *
+ * Devolver `null` em vez de estourar e o que impede um arquivo perdido de
+ * derrubar a ingestao das celulas que chegaram inteiras.
+ */
+export const lerTexto = (p) => { try { return readFileSync(p, "utf-8") } catch { return null } }
 const parse = (texto) => { try { return JSON.parse(texto) } catch { return null } }
 
 /**
@@ -272,7 +292,13 @@ function problemaDoCommitEsperado(commits, expectedCommit) {
  * apanhasse disso acabaria afrouxando a regra inteira para fazer passar.
  */
 const mesmoCommit = (a, b) => {
-  const [x, y] = [String(a || ""), String(b || "")]
+  // `String(a)`/`String(b)` sem fallback de ausencia: `problemaDoCommitEsperado`
+  // ja recusou `expectedCommit` que nao e sha (`ehSha`), e os commits do lado
+  // esquerdo vem de relatorios que `problemasDoRelatorio` ja exigiu ter
+  // `origem.commit`. Ausencia nunca chega aqui -- e o `|| ""` sugeria que "nada"
+  // poderia ser comparado com "nada", que a exigencia de 7 caracteres impede de
+  // qualquer forma.
+  const [x, y] = [String(a), String(b)]
   const n = Math.min(x.length, y.length)
   return n >= 7 && x.slice(0, n) === y.slice(0, n)
 }

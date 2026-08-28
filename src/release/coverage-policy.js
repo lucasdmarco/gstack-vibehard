@@ -75,7 +75,13 @@ const inteiroNaoNegativo = (v) => Number.isInteger(v) && v >= 0
  * `total === 0` devolve `1`: um arquivo sem funcoes nao tem funcao descoberta, e
  * chamar isso de 0% puniria quem escreveu um modulo so de constantes.
  */
-const ehObjeto = (m) => Boolean(m) && typeof m === "object"
+/**
+ * REGISTRO, e nao qualquer objeto. `Array.isArray` exclui listas de proposito:
+ * `typeof [] === "object"`, e sem a exclusao uma lista atravessaria toda guarda
+ * deste modulo. Medido em `problemasDaExclusao([])`, que reclamava de "campos
+ * ausentes" de uma lista -- mandando declarar `dono` e `prazo` num array.
+ */
+const ehObjeto = (m) => Boolean(m) && typeof m === "object" && !Array.isArray(m)
 
 /** A contagem e utilizavel? Predicado separado para o veredito ficar legivel. */
 const contagemValida = (m) => ehObjeto(m)
@@ -174,7 +180,7 @@ const REGRAS_DA_EXCLUSAO = Object.freeze([
 
 /** Os problemas de UMA exclusao. Lista vazia = exclusao aceitavel. */
 export function problemasDaExclusao(ex) {
-  if (!ex || typeof ex !== "object") return [{ regra: "exclusao_invalida", motivo: "exclusao precisa ser um objeto" }]
+  if (!ehObjeto(ex)) return [{ regra: "exclusao_invalida", motivo: "exclusao precisa ser um objeto" }]
   return REGRAS_DA_EXCLUSAO.filter((r) => r.quando(ex)).map((r) => ({ alvo: ex.alvo, regra: r.regra, motivo: r.motivo }))
 }
 

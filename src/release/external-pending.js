@@ -25,6 +25,7 @@ import { PASSOS, planoDeCertificacao, VESTIGIOS } from "./clean-machine-e2e.js"
 import { construirMatriz, chaveDaCelula } from "./support-matrix.js"
 import { ingerirRelatorios } from "./matrix-intake.js"
 import { statusDosHooksDoCodex } from "../harness/codex-hooks-status.js"
+import { naoEhObjeto } from "../meta/schema-rules.js"
 
 export const EXTERNAL_PENDING_SCHEMA = "gstack.external-pending.v1"
 
@@ -145,7 +146,7 @@ const REGRAS = Object.freeze([
 ])
 
 export function problemasDasPendencias(doc) {
-  if (!doc || typeof doc !== "object") return ["documento não é objeto"]
+  if (naoEhObjeto(doc)) return ["documento não é objeto"]
   return REGRAS.filter((r) => r.quando(doc)).map((r) => r.problema(doc))
 }
 

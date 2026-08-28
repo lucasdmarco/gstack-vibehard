@@ -20,6 +20,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { celulaNaoExecutada, problemasDaCelula, matrizPublica, SUPPORT_VERDICTS } from "../meta/prd52-schemas.js"
+import { naoEhObjeto } from "../meta/schema-rules.js"
 
 export const SUPPORT_MATRIX_SCHEMA = "gstack.support-matrix.v1"
 
@@ -134,12 +135,12 @@ function receiptsUsaveis(receipts, expectedCommit) {
 
 function problemaDeForma(receipts) {
   if (Array.isArray(receipts)) return "`receipts` veio como LISTA — o esperado é um mapa de chave de célula para célula"
-  if (!receipts || typeof receipts !== "object") return "`receipts` não é um mapa"
+  if (naoEhObjeto(receipts)) return "`receipts` não é um mapa"
   return null
 }
 
 function motivoParaDescartar(celula, expectedCommit) {
-  if (!celula || typeof celula !== "object") return "recibo malformado"
+  if (naoEhObjeto(celula)) return "recibo malformado"
   if (!celula.sourceCommit) return "recibo sem `sourceCommit` — não diz de que árvore veio"
   if (!mesmoCommit(celula.sourceCommit, expectedCommit)) return `recibo é do commit ${celula.sourceCommit}, e a auditoria pergunta pelo ${expectedCommit}`
   return null

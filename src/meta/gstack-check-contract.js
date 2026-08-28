@@ -18,6 +18,7 @@
 
 import { existsSync } from "fs"
 import { join, isAbsolute, basename, resolve, relative } from "path"
+import { naoEhObjeto } from "./schema-rules.js"
 
 export const GSTACK_CHECK_SCHEMA = "gstack.quality-gate.gstack-check.v1"
 
@@ -111,7 +112,7 @@ const chavesDeclaradas = (qg) => CHAVES.filter((k) => typeof qg?.[k] === "string
  * e fundi-las esconderia qual deles o usuário precisa corrigir.
  */
 function recusaEstrutural(qg) {
-  if (!qg || typeof qg !== "object") return recusa("sem_quality_gate")
+  if (naoEhObjeto(qg)) return recusa("sem_quality_gate")
   return chavesDeclaradas(qg).length === 0 ? recusa("consumidor_nao_declarado") : null
 }
 
