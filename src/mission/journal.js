@@ -437,7 +437,11 @@ export function registrarCheckpoint(journal, checkpoint) {
   if (problema) throw new Error(`checkpoint recusado: ${problema}`)
   return anexar(journal, {
     type: "checkpoint",
-    nodeId: checkpoint.currentTaskId ?? null,
+    // SEM `?? null`: o §25.2 exige `currentTaskId`, e `problemaDoCheckpoint`
+    // recusa antes de chegar aqui -- inclusive `null` explicito, porque
+    // `camposObrigatorios` trata `null` como ausencia. O fallback era
+    // inalcancavel e sugeria um caso que o schema nao permite.
+    nodeId: checkpoint.currentTaskId,
     attemptId: null,
     leaseId: checkpoint.leaseId ?? null,
     checkpoint: Object.freeze({ ...checkpoint }),
@@ -573,7 +577,12 @@ export function estadoDoJournal(journal) {
 function somarUso(terminais) {
   const soma = {}
   for (const t of terminais.values()) {
-    for (const [k, v] of Object.entries(t.usage || {})) soma[k] = (soma[k] || 0) + (Number(v) || 0)
+    // `t.usage` SEM fallback: `registrarResultado` sempre escreve o campo
+    // (`{ ...(outcome.usage || {}) }`), entao todo terminal do journal o tem. O
+    // `|| {}` daqui era inalcancavel. Os outros dois fallbacks FICAM: dimensao
+    // nova comeca em zero, e valor ilegivel conta zero em vez de envenenar a
+    // soma com `NaN` -- os dois sao alcancaveis e tem teste.
+    for (const [k, v] of Object.entries(t.usage)) soma[k] = (soma[k] || 0) + (Number(v) || 0)
   }
   return Object.freeze(soma)
 }
@@ -609,9 +618,26 @@ export function replayDoJournal({ missionId, events = [], missao = null } = {}) 
   if (divergentes.length > 0) throw new Error(`replay recusado — intent de outra árvore: ${divergentes.join("; ")}`)
 
   const journal = events.reduce(aplicarEvento, abrirJournal({ missionId }))
+  return Object.freeze({ journal: exigirIntegro(journal), state: estadoDoJournal(journal) })
+}
+
+/**
+ * A POS-CONDICAO do replay: o que sai da reaplicacao e integro.
+ *
+ * Inalcancavel pela API publica, e de proposito: cada evento e reaplicado pelo
+ * caminho normal de append, que mantem a cadeia por construcao, entao o journal
+ * reconstruido nunca sai inconsistente. Extraida em vez de apagada, pelo mesmo
+ * motivo da pos-condicao da lease -- ela protege contra mudanca futura em
+ * `aplicarEvento`, `reaplicarIntent` ou `anexar` que quebre a cadeia, e apagar
+ * trocaria uma garantia por silencio.
+ *
+ * Como funcao, ela vira EXERCITAVEL: chama-se com um journal quebrado e observa-
+ * se a recusa, sem precisar forjar uma reaplicacao impossivel.
+ */
+export function exigirIntegro(journal) {
   const problemas = verificarIntegridade(journal)
   if (problemas.length > 0) throw new Error(`replay produziu journal inconsistente: ${problemas.join("; ")}`)
-  return Object.freeze({ journal, state: estadoDoJournal(journal) })
+  return journal
 }
 
 /**
