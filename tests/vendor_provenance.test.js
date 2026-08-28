@@ -467,4 +467,3 @@ test("arquivo AUSENTE (`ler` devolve null) reprova pelo mesmo princípio", () =>
   assert.equal(r.ok, false, "manifesto que lista o que não existe afirma cobertura falsa")
   assert.equal(r.files[0].ok, false)
 })
-
