@@ -2262,7 +2262,7 @@
       "file": "src/installer/install.js",
       "line": 61,
       "column": 26,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "label",
@@ -2278,7 +2278,7 @@
       "file": "src/installer/install.js",
       "line": 65,
       "column": 29,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "label"
@@ -2291,7 +2291,7 @@
       "file": "src/installer/install.js",
       "line": 67,
       "column": 32,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "label",
@@ -2306,7 +2306,7 @@
       "file": "src/installer/install.js",
       "line": 73,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "label",
@@ -2321,7 +2321,7 @@
       "file": "src/installer/install.js",
       "line": 116,
       "column": 17,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e",
@@ -2335,7 +2335,7 @@
       "file": "src/installer/install.js",
       "line": 146,
       "column": 17,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e",
@@ -2349,7 +2349,7 @@
       "file": "src/installer/install.js",
       "line": 157,
       "column": 17,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e",
@@ -2363,7 +2363,7 @@
       "file": "src/installer/install.js",
       "line": 170,
       "column": 17,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e",
@@ -2377,7 +2377,7 @@
       "file": "src/installer/install.js",
       "line": 231,
       "column": 17,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e",
@@ -2391,7 +2391,7 @@
       "file": "src/installer/install.js",
       "line": 236,
       "column": 15,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e",
@@ -2405,7 +2405,7 @@
       "file": "src/installer/install.js",
       "line": 294,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "vaultDir"
@@ -2418,7 +2418,7 @@
       "file": "src/installer/install.js",
       "line": 389,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "hooks",
@@ -2432,9 +2432,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 490,
+      "line": 497,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "reportPath"
@@ -2445,9 +2445,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 760,
+      "line": 767,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "templateSource"
@@ -2458,9 +2458,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 470,
+      "line": 477,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "c",
@@ -2474,9 +2474,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 471,
+      "line": 478,
       "column": 31,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "it",
@@ -2490,9 +2490,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 480,
+      "line": 487,
       "column": 71,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "c",
@@ -2506,9 +2506,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 491,
+      "line": 498,
       "column": 17,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "e",
@@ -2520,9 +2520,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 578,
+      "line": 585,
       "column": 30,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "p",
@@ -2536,9 +2536,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 599,
+      "line": 606,
       "column": 27,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "c",
@@ -2555,9 +2555,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 540,
+      "line": 547,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "harnesses",
@@ -2573,9 +2573,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 653,
+      "line": 660,
       "column": 42,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "h",
@@ -2587,9 +2587,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 654,
+      "line": 661,
       "column": 10,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "h",
@@ -2601,9 +2601,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 707,
+      "line": 714,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "selected",
@@ -2615,9 +2615,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 804,
+      "line": 811,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "harnessId",
@@ -2630,9 +2630,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 806,
+      "line": 813,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "harnessId"
@@ -2643,9 +2643,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 819,
+      "line": 826,
       "column": 5,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "harnessId"
@@ -2656,9 +2656,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 822,
+      "line": 829,
       "column": 7,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "harnessId"
@@ -2669,9 +2669,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 823,
+      "line": 830,
       "column": 69,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "harnessId",
@@ -2684,9 +2684,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 663,
+      "line": 670,
       "column": 14,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "n"
@@ -2697,9 +2697,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 736,
+      "line": 743,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "scripts",
@@ -2711,9 +2711,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 753,
+      "line": 760,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "skillDirs",
@@ -2725,9 +2725,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 793,
+      "line": 800,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "dv",
@@ -2743,9 +2743,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 794,
+      "line": 801,
       "column": 26,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "dv",
@@ -2758,9 +2758,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 863,
+      "line": 870,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "attempt",
@@ -2772,9 +2772,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 870,
+      "line": 877,
       "column": 3,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "chosen"
@@ -2785,9 +2785,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 877,
+      "line": 884,
       "column": 42,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "getGlobalObsidianDefault"
@@ -2798,9 +2798,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 898,
+      "line": 905,
       "column": 30,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "id",
@@ -2814,9 +2814,9 @@
     },
     {
       "file": "src/installer/install.js",
-      "line": 910,
+      "line": 917,
       "column": 38,
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "interpolations": [
         "d",
@@ -2830,10 +2830,10 @@
     },
     {
       "file": "src/installer/install.js",
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "owner": "S52.N — poda de hooks orfaos",
-      "line": 410,
+      "line": 417,
       "column": 20,
       "interpolations": [
         "r",
@@ -2844,10 +2844,10 @@
     },
     {
       "file": "src/installer/install.js",
-      "expectedFileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978",
+      "expectedFileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326",
       "strategy": "translate_literal_frame_preserve_interpolations",
       "owner": "S52.N — poda de hooks orfaos",
-      "line": 413,
+      "line": 420,
       "column": 5,
       "interpolations": [
         "o",

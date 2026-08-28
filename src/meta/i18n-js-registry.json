@@ -9803,7 +9803,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 20,
-          "line": 410,
+          "line": 417,
           "provenance": {
             "ids": [
               "r",
@@ -9823,7 +9823,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 413,
+          "line": 420,
           "provenance": {
             "ids": [
               "o",
@@ -9843,7 +9843,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 467,
+          "line": 474,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -9860,7 +9860,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 469,
+          "line": 476,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -9877,7 +9877,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 470,
+          "line": 477,
           "provenance": {
             "ids": [
               "c",
@@ -9899,7 +9899,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 31,
-          "line": 471,
+          "line": 478,
           "provenance": {
             "ids": [
               "it",
@@ -9921,7 +9921,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 478,
+          "line": 485,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -9938,7 +9938,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 71,
-          "line": 480,
+          "line": 487,
           "provenance": {
             "ids": [
               "c",
@@ -9960,7 +9960,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 489,
+          "line": 496,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -9977,7 +9977,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 5,
-          "line": 490,
+          "line": 497,
           "provenance": {
             "ids": [
               "reportPath"
@@ -9996,7 +9996,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 17,
-          "line": 491,
+          "line": 498,
           "provenance": {
             "ids": [
               "e",
@@ -10016,7 +10016,7 @@
           "calleePath": "process.stdout.write",
           "canonicalName": "write",
           "column": 5,
-          "line": 501,
+          "line": 508,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10033,7 +10033,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 10,
-          "line": 508,
+          "line": 515,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10050,7 +10050,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 20,
-          "line": 508,
+          "line": 515,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10067,7 +10067,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 509,
+          "line": 516,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10084,7 +10084,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 510,
+          "line": 517,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10101,7 +10101,7 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 3,
-          "line": 517,
+          "line": 524,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10118,7 +10118,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 518,
+          "line": 525,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10135,7 +10135,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 519,
+          "line": 526,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10152,7 +10152,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 520,
+          "line": 527,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10169,40 +10169,6 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 521,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
-          "line": 522,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "warn",
-          "calleePath": "warn",
-          "canonicalName": "warn",
-          "column": 7,
           "line": 528,
           "provenance": {
             "ids": [],
@@ -10216,10 +10182,10 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
-          "callee": "warn",
-          "calleePath": "warn",
-          "canonicalName": "warn",
-          "column": 7,
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
           "line": 529,
           "provenance": {
             "ids": [],
@@ -10237,7 +10203,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 7,
-          "line": 532,
+          "line": 535,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10254,7 +10220,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 7,
-          "line": 533,
+          "line": 536,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10267,11 +10233,11 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
-          "line": 538,
+          "callee": "warn",
+          "calleePath": "warn",
+          "canonicalName": "warn",
+          "column": 7,
+          "line": 539,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10284,11 +10250,45 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
+          "callee": "warn",
+          "calleePath": "warn",
+          "canonicalName": "warn",
+          "column": 7,
           "line": 540,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
+          "line": 545,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
+          "line": 547,
           "provenance": {
             "ids": [
               "harnesses",
@@ -10312,7 +10312,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 33,
-          "line": 549,
+          "line": 556,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10329,7 +10329,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 24,
-          "line": 550,
+          "line": 557,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10346,7 +10346,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 551,
+          "line": 558,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10363,7 +10363,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 577,
+          "line": 584,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10380,7 +10380,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 30,
-          "line": 578,
+          "line": 585,
           "provenance": {
             "ids": [
               "p",
@@ -10402,7 +10402,7 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 3,
-          "line": 581,
+          "line": 588,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10419,7 +10419,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 582,
+          "line": 589,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10436,7 +10436,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 583,
+          "line": 590,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10453,7 +10453,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 584,
+          "line": 591,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10470,7 +10470,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 30,
-          "line": 592,
+          "line": 599,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10487,7 +10487,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 598,
+          "line": 605,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10504,7 +10504,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 27,
-          "line": 599,
+          "line": 606,
           "provenance": {
             "ids": [
               "c",
@@ -10529,7 +10529,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 602,
+          "line": 609,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10546,7 +10546,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 603,
+          "line": 610,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10563,7 +10563,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 604,
+          "line": 611,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10580,7 +10580,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 14,
-          "line": 625,
+          "line": 632,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10597,7 +10597,7 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 3,
-          "line": 628,
+          "line": 635,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10614,7 +10614,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 629,
+          "line": 636,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10631,7 +10631,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 630,
+          "line": 637,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10648,7 +10648,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 631,
+          "line": 638,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10665,23 +10665,6 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 25,
-          "line": 643,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
           "line": 650,
           "provenance": {
             "ids": [],
@@ -10699,7 +10682,24 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 651,
+          "line": 657,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
+          "line": 658,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10716,7 +10716,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 42,
-          "line": 653,
+          "line": 660,
           "provenance": {
             "ids": [
               "h",
@@ -10736,7 +10736,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 10,
-          "line": 654,
+          "line": 661,
           "provenance": {
             "ids": [
               "h",
@@ -10756,7 +10756,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 14,
-          "line": 663,
+          "line": 670,
           "provenance": {
             "ids": [
               "n"
@@ -10775,7 +10775,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 668,
+          "line": 675,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10792,7 +10792,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 670,
+          "line": 677,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10809,7 +10809,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 672,
+          "line": 679,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10826,7 +10826,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 3,
-          "line": 674,
+          "line": 681,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10843,7 +10843,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 688,
+          "line": 695,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10860,7 +10860,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 24,
-          "line": 697,
+          "line": 704,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10877,7 +10877,7 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 32,
-          "line": 706,
+          "line": 713,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10894,7 +10894,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 707,
+          "line": 714,
           "provenance": {
             "ids": [
               "selected",
@@ -10914,7 +10914,7 @@
           "calleePath": "console.error",
           "canonicalName": "error",
           "column": 17,
-          "line": 723,
+          "line": 730,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10931,7 +10931,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 728,
+          "line": 735,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10948,7 +10948,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 42,
-          "line": 732,
+          "line": 739,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -10965,7 +10965,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 3,
-          "line": 736,
+          "line": 743,
           "provenance": {
             "ids": [
               "scripts",
@@ -10985,7 +10985,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 746,
+          "line": 753,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11002,7 +11002,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 3,
-          "line": 753,
+          "line": 760,
           "provenance": {
             "ids": [
               "skillDirs",
@@ -11022,77 +11022,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 756,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 5,
-          "line": 759,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 5,
-          "line": 760,
-          "provenance": {
-            "ids": [
-              "templateSource"
-            ],
-            "kind": "interpolated",
-            "resolved": false
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "success",
-          "calleePath": "success",
-          "canonicalName": "success",
-          "column": 5,
-          "line": 762,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "section",
-          "calleePath": "section",
-          "canonicalName": "section",
-          "column": 3,
-          "line": 764,
+          "line": 763,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11122,11 +11052,30 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 5,
+          "line": 767,
+          "provenance": {
+            "ids": [
+              "templateSource"
+            ],
+            "kind": "interpolated",
+            "resolved": false
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
           "callee": "success",
           "calleePath": "success",
           "canonicalName": "success",
           "column": 5,
-          "line": 768,
+          "line": 769,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11143,7 +11092,58 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
+          "line": 771,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 5,
           "line": 773,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "success",
+          "calleePath": "success",
+          "canonicalName": "success",
+          "column": 5,
+          "line": 775,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "section",
+          "calleePath": "section",
+          "canonicalName": "section",
+          "column": 3,
+          "line": 780,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11160,7 +11160,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 793,
+          "line": 800,
           "provenance": {
             "ids": [
               "dv",
@@ -11184,7 +11184,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 26,
-          "line": 794,
+          "line": 801,
           "provenance": {
             "ids": [
               "dv",
@@ -11205,7 +11205,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 804,
+          "line": 811,
           "provenance": {
             "ids": [
               "harnessId",
@@ -11226,7 +11226,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 806,
+          "line": 813,
           "provenance": {
             "ids": [
               "harnessId"
@@ -11245,7 +11245,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 817,
+          "line": 824,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11262,7 +11262,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 5,
-          "line": 819,
+          "line": 826,
           "provenance": {
             "ids": [
               "harnessId"
@@ -11281,7 +11281,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 7,
-          "line": 822,
+          "line": 829,
           "provenance": {
             "ids": [
               "harnessId"
@@ -11300,7 +11300,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 69,
-          "line": 823,
+          "line": 830,
           "provenance": {
             "ids": [
               "harnessId",
@@ -11321,7 +11321,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 827,
+          "line": 834,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11338,7 +11338,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 829,
+          "line": 836,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11355,7 +11355,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 3,
-          "line": 839,
+          "line": 846,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11372,7 +11372,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 842,
+          "line": 849,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11389,7 +11389,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 845,
+          "line": 852,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11406,7 +11406,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 5,
-          "line": 846,
+          "line": 853,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11423,7 +11423,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 28,
-          "line": 853,
+          "line": 860,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11440,7 +11440,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 854,
+          "line": 861,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11457,7 +11457,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 37,
-          "line": 862,
+          "line": 869,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11474,7 +11474,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 3,
-          "line": 863,
+          "line": 870,
           "provenance": {
             "ids": [
               "attempt",
@@ -11494,7 +11494,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 23,
-          "line": 868,
+          "line": 875,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11511,7 +11511,7 @@
           "calleePath": "success",
           "canonicalName": "success",
           "column": 3,
-          "line": 870,
+          "line": 877,
           "provenance": {
             "ids": [
               "chosen"
@@ -11530,7 +11530,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 875,
+          "line": 882,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11547,7 +11547,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 42,
-          "line": 877,
+          "line": 884,
           "provenance": {
             "ids": [
               "getGlobalObsidianDefault"
@@ -11566,7 +11566,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 36,
-          "line": 878,
+          "line": 885,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11583,7 +11583,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 3,
-          "line": 897,
+          "line": 904,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11600,7 +11600,7 @@
           "calleePath": "info",
           "canonicalName": "info",
           "column": 30,
-          "line": 898,
+          "line": 905,
           "provenance": {
             "ids": [
               "id",
@@ -11622,7 +11622,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 5,
-          "line": 909,
+          "line": 916,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11639,7 +11639,7 @@
           "calleePath": "warn",
           "canonicalName": "warn",
           "column": 38,
-          "line": 910,
+          "line": 917,
           "provenance": {
             "ids": [
               "d",
@@ -11661,74 +11661,6 @@
           "calleePath": "error",
           "canonicalName": "error",
           "column": 5,
-          "line": 913,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "warn",
-          "calleePath": "warn",
-          "canonicalName": "warn",
-          "column": 5,
-          "line": 917,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 5,
-          "line": 918,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 5,
-          "line": 919,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 5,
           "line": 920,
           "provenance": {
             "ids": [],
@@ -11745,7 +11677,24 @@
           "callee": "warn",
           "calleePath": "warn",
           "canonicalName": "warn",
-          "column": 50,
+          "column": 5,
+          "line": 924,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 5,
           "line": 925,
           "provenance": {
             "ids": [],
@@ -11759,28 +11708,11 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
-          "callee": "section",
-          "calleePath": "section",
-          "canonicalName": "section",
-          "column": 3,
-          "line": 929,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "section",
-          "calleePath": "section",
-          "canonicalName": "section",
-          "column": 3,
-          "line": 930,
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 5,
+          "line": 926,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11796,8 +11728,8 @@
           "callee": "info",
           "calleePath": "info",
           "canonicalName": "info",
-          "column": 3,
-          "line": 931,
+          "column": 5,
+          "line": 927,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -11810,10 +11742,10 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
+          "callee": "warn",
+          "calleePath": "warn",
+          "canonicalName": "warn",
+          "column": 50,
           "line": 932,
           "provenance": {
             "ids": [],
@@ -11827,60 +11759,9 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
-          "line": 933,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
-          "line": 934,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
-          "column": 3,
-          "line": 935,
-          "provenance": {
-            "ids": [],
-            "kind": "literal_only",
-            "resolved": true
-          },
-          "rule": "render-via-canonical-helper",
-          "sink": null
-        },
-        {
-          "audience": "public_diagnostic",
-          "bindingKind": "import",
-          "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
+          "callee": "section",
+          "calleePath": "section",
+          "canonicalName": "section",
           "column": 3,
           "line": 936,
           "provenance": {
@@ -11895,9 +11776,9 @@
           "audience": "public_diagnostic",
           "bindingKind": "import",
           "bindingOrigin": "src/cli/index.js",
-          "callee": "info",
-          "calleePath": "info",
-          "canonicalName": "info",
+          "callee": "section",
+          "calleePath": "section",
+          "canonicalName": "section",
           "column": 3,
           "line": 937,
           "provenance": {
@@ -12170,7 +12051,24 @@
           "callee": "info",
           "calleePath": "info",
           "canonicalName": "info",
-          "column": 5,
+          "column": 3,
+          "line": 953,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
           "line": 954,
           "provenance": {
             "ids": [],
@@ -12187,8 +12085,110 @@
           "callee": "info",
           "calleePath": "info",
           "canonicalName": "info",
-          "column": 5,
+          "column": 3,
           "line": 955,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
+          "line": 956,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
+          "line": 957,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
+          "line": 958,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 3,
+          "line": 959,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 5,
+          "line": 961,
+          "provenance": {
+            "ids": [],
+            "kind": "literal_only",
+            "resolved": true
+          },
+          "rule": "render-via-canonical-helper",
+          "sink": null
+        },
+        {
+          "audience": "public_diagnostic",
+          "bindingKind": "import",
+          "bindingOrigin": "src/cli/index.js",
+          "callee": "info",
+          "calleePath": "info",
+          "canonicalName": "info",
+          "column": 5,
+          "line": 962,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -12205,7 +12205,7 @@
           "calleePath": "console.log",
           "canonicalName": "log",
           "column": 3,
-          "line": 957,
+          "line": 964,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -12222,7 +12222,7 @@
           "calleePath": "section",
           "canonicalName": "section",
           "column": 70,
-          "line": 961,
+          "line": 968,
           "provenance": {
             "ids": [],
             "kind": "literal_only",
@@ -12232,7 +12232,7 @@
           "sink": null
         }
       ],
-      "fileHash": "sha256:80ef21e1b1cbbe0c585fd7ff04261227d07ec35f5955ee9b71258ea74117f978"
+      "fileHash": "sha256:f635a0fb4e97e00e60eca6034d2d462f41f934332848e5f2109b0277ae0cd326"
     },
     "src/plugins/opencode/gstack-session.js": {
       "entries": [
