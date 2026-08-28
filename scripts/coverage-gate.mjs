@@ -72,6 +72,8 @@ const zerado = () => ({
   lines: { covered: 0, total: 0 }, statements: { covered: 0, total: 0 },
   functions: { covered: 0, total: 0 }, branches: { covered: 0, total: 0 },
   linhasCobertas: new Set(), linhasExecutaveis: new Set(),
+  // FUNCOES E RAMOS POR LINHA -- e o que permite medir o DIFF, e nao o arquivo.
+  funcoesPorNome: new Map(), hitsPorNome: new Map(), ramosPorLinha: new Map(),
 })
 
 function aplicarLinhaLcov(linha, arquivos, atual) {
@@ -87,11 +89,28 @@ function aplicarLinhaLcov(linha, arquivos, atual) {
 
 const CONTADORES = Object.freeze([
   { prefixo: "DA:", aplicar: contarDA },
-  // FNF/FNH ja vem SOMADOS por arquivo; nao se conta FNDA para nao somar duas vezes.
+  // FNF/FNH dao os totais do ARQUIVO; `FN:`/`FNDA:` dao a posicao e os hits de
+  // CADA funcao, que e o que permite atribuir funcao ao DIFF.
   { prefixo: "FNF:", aplicar: (resto, a) => { a.functions.total = Number(resto) } },
   { prefixo: "FNH:", aplicar: (resto, a) => { a.functions.covered = Number(resto) } },
+  { prefixo: "FN:", aplicar: registrarFuncao },
+  { prefixo: "FNDA:", aplicar: registrarHitsDaFuncao },
   { prefixo: "BRDA:", aplicar: contarBRDA },
 ])
+
+/** `FN:<linha>,<nome>` — onde cada funcao comeca. */
+function registrarFuncao(resto, a) {
+  const i = resto.indexOf(",")
+  if (i < 0) return
+  a.funcoesPorNome.set(resto.slice(i + 1), Number(resto.slice(0, i)))
+}
+
+/** `FNDA:<hits>,<nome>` — quantas vezes cada funcao rodou. */
+function registrarHitsDaFuncao(resto, a) {
+  const i = resto.indexOf(",")
+  if (i < 0) return
+  a.hitsPorNome.set(resto.slice(i + 1), Number(resto.slice(0, i)))
+}
 
 function contarLinha(linha, a) {
   for (const c of CONTADORES) {
@@ -113,9 +132,15 @@ function contarDA(resto, a) {
 }
 
 function contarBRDA(resto, a) {
-  const taken = resto.split(",")[3]
+  const [linha, , , taken] = resto.split(",")
+  const coberto = taken !== "-" && Number(taken) > 0
   a.branches.total += 1
-  if (taken !== "-" && Number(taken) > 0) a.branches.covered += 1
+  if (coberto) a.branches.covered += 1
+  const n = Number(linha)
+  const atual = a.ramosPorLinha.get(n) || { covered: 0, total: 0 }
+  atual.total += 1
+  if (coberto) atual.covered += 1
+  a.ramosPorLinha.set(n, atual)
 }
 
 
@@ -187,11 +212,24 @@ function git(argv) {
 
 /** A cobertura SO das linhas que este diff tocou. */
 /**
- * Acumula UM arquivo tocado. Devolve se ele tinha linha executavel no diff.
+ * Acumula UM arquivo tocado, contando SO o que o diff alcancou.
  *
- * Funcoes e branches nao tem numero de linha confiavel no lcov para mapear 1:1
- * com o diff; usa-se o ARQUIVO tocado inteiro, que e mais exigente e nunca mais
- * frouxo do que medir so o trecho.
+ * A versao anterior somava as funcoes e os ramos do ARQUIVO INTEIRO, com o
+ * comentario de que "funcoes nao tem numero de linha confiavel no lcov". Isso e
+ * FALSO: o lcov emite `FN:<linha>,<nome>` para cada funcao e `BRDA:<linha>,...`
+ * para cada ramo. Eu simplesmente nao os lia.
+ *
+ * A consequencia nao era rigor, era MEDIR OUTRA COISA. Medido neste RC: o
+ * diferencial reportava `functions 814/1009` porque contava 666 funcoes que o
+ * diff nunca tocou -- duas linhas alteradas num arquivo de 101 funcoes traziam
+ * as 101. Pela atribuicao correta, o mesmo diff da `337/343`.
+ *
+ * Cobertura DIFERENCIAL e cobertura DO DIFF. Cobrar do autor de um patch as
+ * funcoes que ele nao escreveu nao e exigencia alta: e exigencia errada, e a
+ * primeira coisa que alguem faz com um portao assim e desliga-lo.
+ *
+ * O TETO continua o mesmo (85% em funcoes e ramos, 90% em linhas). O que muda e
+ * o denominador passar a ser o diff.
  */
 function acumularArquivo(a, linhas, totais) {
   let tocou = false
@@ -201,10 +239,27 @@ function acumularArquivo(a, linhas, totais) {
     totais.lines.total += 1; totais.statements.total += 1
     if (a.linhasCobertas.has(n)) { totais.lines.covered += 1; totais.statements.covered += 1 }
   }
-  for (const m of ["functions", "branches"]) {
-    totais[m].covered += a[m].covered; totais[m].total += a[m].total
-  }
+  acumularFuncoes(a, linhas, totais)
+  acumularRamos(a, linhas, totais)
   return tocou
+}
+
+/** As funcoes que COMECAM numa linha tocada pelo diff. */
+function acumularFuncoes(a, linhas, totais) {
+  for (const [nome, linha] of a.funcoesPorNome) {
+    if (!linhas.has(linha)) continue
+    totais.functions.total += 1
+    if ((a.hitsPorNome.get(nome) || 0) > 0) totais.functions.covered += 1
+  }
+}
+
+/** Os ramos que vivem numa linha tocada pelo diff. */
+function acumularRamos(a, linhas, totais) {
+  for (const [linha, r] of a.ramosPorLinha) {
+    if (!linhas.has(linha)) continue
+    totais.branches.total += r.total
+    totais.branches.covered += r.covered
+  }
 }
 
 export function medirDiff(porArquivo, base, brutoInjetado = null) {
