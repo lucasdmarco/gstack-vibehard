@@ -9,6 +9,7 @@ import { cleanupTmp } from "./helpers/tmp.js"
 import {
   sourceHash, packageHash, bytesCanonicos, verificarVendor, problemasDoManifest,
   divergenciasDeCobertura, HASH_ALGORITMO, HASH_VERSAO, TIPOS_DE_ARQUIVO,
+  VENDOR_PROVENANCE_SCHEMA,
 } from "../src/skills/vendor-provenance.js"
 
 /**
@@ -389,3 +390,81 @@ test("um manifesto sintético inteiro, gerado e conferido, fecha o ciclo", () =>
     assert.equal(verificarVendor({ manifest, ler }).ok, false)
   } finally { cleanupTmp(dir) }
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE B — proveniência: o leitor que ESTOURA
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * LEITOR QUE LANÇA É ARQUIVO NÃO VERIFICADO — nunca arquivo aprovado.
+ *
+ * `ler` é injetado justamente para a MESMA verificação rodar sobre o worktree,
+ * sobre um clone fresco e sobre bytes extraídos de um tarball. Cada uma dessas
+ * fontes falha de um jeito: permissão negada, arquivo aberto por outro processo,
+ * tarball corrompido no meio, disco cheio.
+ *
+ * A exceção NÃO pode escapar, porque derrubaria a verificação inteira e os
+ * demais arquivos ficariam sem veredito — mas também NÃO pode virar `ok: true`.
+ * O contrato é o mesmo do arquivo ausente: manifesto que afirma cobertura sobre
+ * o que não conseguiu ler é pior que manifesto nenhum.
+ *
+ * CLASSIFICAÇÃO: erro externo (I/O), com desfecho fail-closed.
+ */
+test("leitor que LANÇA reprova o arquivo e preserva o motivo, sem derrubar os outros", () => {
+  const bytes = Buffer.from("conteudo\n")
+  const manifest = {
+    schemaVersion: VENDOR_PROVENANCE_SCHEMA,
+    hashAlgorithm: HASH_ALGORITMO,
+    hashVersion: HASH_VERSAO,
+    files: [
+      { path: "bom.txt", type: "text", sourceHash: sourceHash(bytes, "text") },
+      { path: "ilegivel.txt", type: "text", sourceHash: sourceHash(bytes, "text") },
+    ],
+  }
+
+  const r = verificarVendor({
+    manifest,
+    ler: (caminho) => {
+      if (caminho === "ilegivel.txt") throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" })
+      return bytes
+    },
+  })
+
+  assert.equal(r.ok, false, "um arquivo ilegível reprova o conjunto")
+  const ilegivel = r.files.find((f) => f.path === "ilegivel.txt")
+  assert.equal(ilegivel.ok, false, "não conseguir ler NUNCA é aprovar")
+  assert.match(ilegivel.reason, /EACCES/, "o motivo do SO precisa chegar ao relatório")
+
+  const bom = r.files.find((f) => f.path === "bom.txt")
+  assert.equal(bom.ok, true, "a exceção de um arquivo não pode derrubar o veredito dos outros")
+})
+
+test("MUTAÇÃO: leitor que lança e virasse `ok: true` afirmaria cobertura sobre o não lido", () => {
+  // O mutante: `catch { return { ...f, ok: true } }`. O manifesto passaria a
+  // atestar procedência de bytes que ninguém conseguiu ler — exatamente a
+  // afirmação que este módulo existe para impedir.
+  const bytes = Buffer.from("x\n")
+  const manifest = {
+    schemaVersion: VENDOR_PROVENANCE_SCHEMA, hashAlgorithm: HASH_ALGORITMO, hashVersion: HASH_VERSAO,
+    files: [{ path: "a.txt", type: "text", sourceHash: sourceHash(bytes, "text") }],
+  }
+  const queLanca = verificarVendor({ manifest, ler: () => { throw new Error("disco morreu") } })
+  const queLe = verificarVendor({ manifest, ler: () => bytes })
+
+  assert.equal(queLe.ok, true, "pré-condição: com bytes legíveis, o manifesto confere")
+  assert.notEqual(queLanca.ok, queLe.ok,
+    "ler e NÃO ler precisam dar vereditos diferentes — senão a verificação não verifica")
+})
+
+test("arquivo AUSENTE (`ler` devolve null) reprova pelo mesmo princípio", () => {
+  // O par documentado do `catch`: ausência e erro de leitura chegam ao mesmo
+  // lugar, porque nos dois casos não há bytes para conferir.
+  const manifest = {
+    schemaVersion: VENDOR_PROVENANCE_SCHEMA, hashAlgorithm: HASH_ALGORITMO, hashVersion: HASH_VERSAO,
+    files: [{ path: "sumiu.txt", type: "text", sourceHash: "sha256:" + "0".repeat(64) }],
+  }
+  const r = verificarVendor({ manifest, ler: () => null })
+  assert.equal(r.ok, false, "manifesto que lista o que não existe afirma cobertura falsa")
+  assert.equal(r.files[0].ok, false)
+})
+
