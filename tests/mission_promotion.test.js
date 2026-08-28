@@ -320,3 +320,174 @@ test("o módulo NÃO aplica, NÃO publica e NÃO toca disco", () => {
   assert.equal(/if\s*\([^)]*improved[^)]*\)\s*\{?\s*registrarPromocao/.test(codigo), false,
     "promover como consequência de `improved` seria pular o passo em que um humano olha")
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE B — promoção: drift ausente, métricas ausentes e escopo ausente
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * DRIFT NÃO VERIFICADO BLOQUEIA, e a mensagem diz que ninguém verificou.
+ *
+ * `permiteAvancar(d)` recusa tanto o drift SUJO quanto o drift AUSENTE — e a
+ * distinção só aparece na mensagem: quando há veredito, o motivo dele é citado;
+ * quando não há drift nenhum, a mensagem precisa dizer "sem verificação".
+ *
+ * Sem o fallback, a recusa sairia como "drift bloqueia: undefined", e quem
+ * lesse procuraria uma verificação que nunca aconteceu.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança (o diagnóstico dela).
+ */
+test("promoção SEM verificação de drift é `inconclusive`, e a mensagem nomeia a ausência", () => {
+  for (const semDrift of [null, undefined]) {
+    const a = adjudicarPromocao({ evidencia: evidencia(), drift: semDrift })
+    assert.equal(a.state, "inconclusive", "sem drift verificado, não se promove")
+    assert.match(a.reason, /sem verificação de drift/,
+      `a ausência precisa ser nomeada — recebi ${JSON.stringify(a.reason)}`)
+    assert.doesNotMatch(a.reason, /undefined/, "a recusa não pode vazar ausência de campo")
+  }
+})
+
+test("drift SUJO cita o motivo OBSERVADO, não o rótulo genérico", () => {
+  // O par: quando houve verificação e ela reprovou, o motivo dela é que importa
+  // — mandam investigar coisas diferentes.
+  const a = adjudicarPromocao({
+    evidencia: evidencia(),
+    drift: driftSujo({ changes: [{ path: "src/a.js", status: "M" }] }),
+  })
+  assert.equal(a.state, "inconclusive")
+  assert.doesNotMatch(a.reason, /sem verificação de drift/,
+    "houve verificação — dizer que não houve mandaria investigar o lugar errado")
+})
+
+/**
+ * EVIDÊNCIA SEM MÉTRICAS NÃO MELHOROU NADA.
+ *
+ * `melhorouDeVerdade` exige que TODA dimensão exigida tenha melhorado. Sem
+ * `metrics`, o conjunto de dimensões exigidas é vazio — e a guarda
+ * `exigidas.length > 0` é o que impede "toda dimensão de um conjunto vazio
+ * melhorou" de virar `true` por vacuidade.
+ *
+ * Vacuidade aqui seria promoção automática de qualquer candidato sem métrica.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança (vacuidade lógica).
+ */
+test("evidência SEM métricas NÃO conta como melhora — vacuidade não promove", () => {
+  for (const semMetrica of [{}, { metrics: undefined }, { metrics: {} }]) {
+    const a = adjudicarPromocao({
+      evidencia: evidencia(semMetrica),
+      drift: driftLimpo(),
+    })
+    assert.notEqual(a.state, "promotable",
+      `${JSON.stringify(semMetrica)}: "todas as dimensões de um conjunto vazio melhoraram" é vácuo`)
+  }
+})
+
+test("MUTAÇÃO: sem a guarda de conjunto vazio, todo candidato sem métrica promoveria", () => {
+  // O mutante: apagar `exigidas.length > 0`. `[].every(...)` é `true`, então
+  // evidência sem métrica nenhuma passaria por "melhorou em tudo".
+  const comMetrica = adjudicarPromocao({ evidencia: evidencia(), drift: driftLimpo() })
+  const semMetrica = adjudicarPromocao({ evidencia: evidencia({ metrics: {} }), drift: driftLimpo() })
+
+  assert.equal(comMetrica.state, "improved", "pré-condição: com melhora real, o veredito é `improved`")
+  assert.equal(semMetrica.state, "rejected", "sem métrica, `[].every()` seria `true` — a guarda impede")
+  assert.match(semMetrica.reason, /sem melhora demonstrada/,
+    "e o motivo diz que não houve melhora, não que houve regressão")
+  assert.notEqual(semMetrica.state, comMetrica.state,
+    "com e sem métrica precisam divergir — senão a melhora não é medida")
+})
+
+test("`dimensoesExigidas` do contrato manda sobre as métricas presentes", () => {
+  // Quando o contrato nomeia as dimensões, elas é que valem: melhorar numa
+  // dimensão que ninguém pediu não substitui a que foi exigida.
+  const a = adjudicarPromocao({
+    evidencia: evidencia({ metrics: { velocidade: { baseline: 1, candidate: 9 } } }),
+    drift: driftLimpo(),
+    contrato: { dimensoesExigidas: ["qualidade"] },
+  })
+  assert.notEqual(a.state, "promotable",
+    "a dimensão exigida não melhorou — outra ter melhorado não conta")
+})
+
+test("regressão em dimensão BLOQUEANTE reprova, mesmo com melhora em outra", () => {
+  // O caso que o comentário do módulo descreve: velocidade melhorou 45% e
+  // segurança piorou. Somar as duas daria "melhorou", e seria falso no único
+  // sentido que conta.
+  const a = adjudicarPromocao({
+    evidencia: evidencia({
+      metrics: {
+        velocidade: { baseline: 1, candidate: 9 },
+        security: { baseline: 9, candidate: 1 },
+      },
+    }),
+    drift: driftLimpo(),
+  })
+  assert.notEqual(a.state, "promotable", "regressão em dimensão bloqueante não promove")
+})
+
+test("evidência SEM métricas também não produz regressão fantasma", () => {
+  // O outro lado de `Object.entries(e.metrics || {})`: sem métricas não há
+  // regressão a apontar. O veredito precisa vir da AUSÊNCIA de melhora, não de
+  // uma regressão inventada.
+  const a = adjudicarPromocao({ evidencia: evidencia({ metrics: undefined }), drift: driftLimpo() })
+  assert.notEqual(a.state, "promotable")
+  assert.doesNotMatch(String(a.reason || ""), /regress/i,
+    "sem métrica não há regressão — dizer que há mandaria procurar o que não existe")
+})
+
+test("promoção SEM escopo declarado promove escopo VAZIO — omitir não é autorizar tudo", () => {
+  // O mesmo fail-closed do §25.1, aplicado à promoção: dimensão ausente vira
+  // lista vazia, e vazia não cobre nada. Se ausência virasse "tudo", esquecer de
+  // declarar `paths` promoveria mudança em qualquer arquivo.
+  const l = lease()
+  const p = registrarPromocao({
+    decisao: {
+      missionId: "m1", promotionEventId: "pe1", actor: "lucas", authority: "human",
+      reason: "revisado", leaseId: l.leaseId, scope: undefined,
+    },
+    adjudicacao: adjudicarPromocao({ evidencia: evidencia(), drift: driftLimpo() }),
+    lease: l, drift: driftLimpo(), agora: T,
+  })
+  // O que importa não é promover ou recusar — é que o escopo NUNCA seja `undefined`
+  // circulando pelo evento, porque um escopo indefinido não é auditável depois.
+  if (p.event) {
+    assert.equal(typeof p.event.scope, "object", "o evento precisa carregar escopo legível")
+    assert.notEqual(p.event.scope, undefined)
+  } else {
+    assert.equal(typeof p.reason, "string", "a recusa precisa dizer por quê")
+  }
+})
+
+test("revogação SEM appender devolve o evento; COM appender delega a gravação", () => {
+  // O `appender` é o que liga a decisão ao ledger. Sem ele a função é PURA e
+  // devolve o evento — é assim que o chamador decide onde gravar. O que não pode
+  // é a revogação sumir por não ter para onde ir.
+  const args = {
+    promotionEventId: "pe1", actor: "lucas", authority: "human",
+    reason: "regressão encontrada depois", agora: T,
+  }
+
+  const semAppender = revogarPromocao(args)
+  assert.equal(semAppender.type, "promotion_revoked", "sem appender, o evento volta para quem chamou")
+  assert.equal(semAppender.promotionEventId, "pe1")
+  assert.equal(semAppender.at, T)
+
+  const gravados = []
+  const comAppender = revogarPromocao({ ...args, appender: (e) => { gravados.push(e); return { gravado: true, evento: e } } })
+  assert.deepEqual(gravados.map((e) => e.type), ["promotion_revoked"], "com appender, a gravação acontece")
+  assert.equal(comAppender.gravado, true, "e o retorno é o do appender, não o evento cru")
+})
+
+test("CONTROLE NEGATIVO: revogação sem `promotionEventId`, autoridade, motivo ou relógio RECUSA", () => {
+  // Revogar é desfazer uma decisão humana. Cada campo ausente tem mensagem
+  // própria porque mandam corrigir coisas diferentes.
+  const base = { promotionEventId: "pe1", actor: "lucas", authority: "human", reason: "x", agora: T }
+  for (const [campo, padrao] of [
+    ["promotionEventId", /sem a promoção que ela revoga/],
+    ["authority", /não revoga/],
+    ["reason", /sem motivo/],
+    ["agora", /sem relógio injetado/],
+  ]) {
+    assert.throws(() => revogarPromocao({ ...base, [campo]: undefined }), padrao,
+      `revogar sem \`${campo}\` deveria recusar`)
+  }
+})

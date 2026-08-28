@@ -313,3 +313,96 @@ test("o verificador canônico NÃO toca o mundo — quem observa é injetado", a
   assert.throws(() => verificarDrift(ANCHORS, {}), /`observar` injetado/)
   assert.throws(() => verificarDrift(null, { observar: () => ({}) }), /sem anchors/)
 })
+
+// ── LOTE B — drift: entrada ausente e o veredito de dimensão limpa ─────────
+
+test("`classificarMudancas` sem lista devolve baldes VAZIOS — ausência não é mudança", async () => {
+  // `observado.changes` pode não existir: um observador que não sabe listar
+  // mudanças é diferente de um que observou zero. Os dois chegam aqui como
+  // "nada a classificar", e quem os distingue é o veredito de dimensão.
+  const { classificarMudancas } = await import("../src/mission/drift.js")
+  for (const entrada of [null, undefined, []]) {
+    const r = classificarMudancas(entrada)
+    assert.deepEqual(r.counted, [], `${JSON.stringify(entrada)}: nada contado`)
+    assert.deepEqual(r.unknown, [], "e nada desconhecido")
+    assert.deepEqual(r.ignored, [], "e nada ignorado")
+  }
+})
+
+test("mudança de arquivo com âncoras IGUAIS ainda é `changed` — árvore mexida não é limpa", async () => {
+  // O ramo `mudou ? "changed" : VEREDITO_LIMPO`: quando NENHUMA dimensão âncora
+  // divergiu, quem decide é a existência de mudança no worktree. Sem isso, um
+  // arquivo modificado com todas as âncoras iguais passaria por árvore limpa —
+  // e a missão agiria sobre um estado que ninguém aprovou.
+  const { avaliarDrift } = await import("../src/mission/drift.js")
+  const FIXO = {
+    sourceCommit: "a".repeat(40), workspaceSnapshotHash: "b".repeat(64),
+    graphHash: "g1", journalHeadHash: "h1", config: "c1", schemas: "s1",
+  }
+
+  const limpo = avaliarDrift({ fixado: FIXO, observado: { ...FIXO, changes: [] } })
+  assert.equal(limpo.verdict, "unchanged", "âncoras iguais e nada mudado: árvore limpa")
+
+  const comMudanca = avaliarDrift({
+    fixado: FIXO,
+    observado: { ...FIXO, changes: [{ path: "src/a.js", kind: "modified" }] },
+  })
+  assert.equal(comMudanca.verdict, "changed",
+    "âncoras iguais mas arquivo modificado: a árvore MUDOU")
+  assert.notEqual(limpo.verdict, comMudanca.verdict,
+    "se os dois dessem o mesmo veredito, a lista de mudanças não estaria sendo lida")
+})
+
+test("`verificarDrift` sem `observationHash` no observado registra `null`, nunca `undefined`", async () => {
+  // O hash da observação é o que permite conferir DEPOIS que a verificação
+  // falava daquele instante. Um observador que não o produz precisa dizer isso
+  // explicitamente: `undefined` sumiria da serialização e o registro ficaria sem
+  // o campo, indistinguível de um registro de versão antiga.
+  const { verificarDrift } = await import("../src/mission/drift.js")
+  const ANCHORS = {
+    missionId: "m1", sourceCommit: "a".repeat(40),
+    workspaceSnapshotHash: "b".repeat(64), graphHash: "g1",
+  }
+
+  const semHash = verificarDrift(ANCHORS, { observar: (a) => ({ ...a, changes: [] }) })
+  assert.equal(semHash.observationHash, null, "sem hash observado, o campo é NULO e PRESENTE")
+  assert.ok("observationHash" in semHash, "o campo precisa existir no registro")
+
+  const comHash = verificarDrift(ANCHORS, {
+    observar: (a) => ({ ...a, changes: [], observationHash: "obs-42" }),
+  })
+  assert.equal(comHash.observationHash, "obs-42", "e o observado, quando existe, é preservado")
+})
+
+test("`verificarDrift` recusa observação AUSENTE — não observar não é observar limpo", async () => {
+  // O outro lado do `(observado && ...)`: um `observar` que devolve `null`
+  // significa que a observação não aconteceu, e o veredito precisa refletir isso
+  // em vez de reportar hash nulo sobre uma árvore que ninguém olhou.
+  const { verificarDrift } = await import("../src/mission/drift.js")
+  const ANCHORS = { missionId: "m1", sourceCommit: "a".repeat(40), workspaceSnapshotHash: "b".repeat(64), graphHash: "g1" }
+
+  const r = verificarDrift(ANCHORS, { observar: () => null })
+  assert.equal(r.observationHash, null)
+  assert.notEqual(r.state, "unchanged",
+    "observação ausente NÃO pode ser lida como árvore limpa")
+})
+
+test("dimensão ÂNCORA divergente domina o veredito, independente das mudanças", async () => {
+  // O outro lado de `presentes.length === 0`: quando alguma dimensão âncora
+  // diverge, ela é que decide — e o veredito vem da PIOR delas, não da média.
+  // Uma âncora divergente com worktree limpo ainda é drift: o commit mudou
+  // debaixo da missão.
+  const { avaliarDrift } = await import("../src/mission/drift.js")
+  const FIXO = {
+    sourceCommit: "a".repeat(40), workspaceSnapshotHash: "b".repeat(64),
+    graphHash: "g1", journalHeadHash: "h1", config: "c1", schemas: "s1",
+  }
+  const r = avaliarDrift({
+    fixado: FIXO,
+    observado: { ...FIXO, sourceCommit: "c".repeat(40), changes: [] },
+  })
+  assert.equal(r.dimensions.sourceCommit, "changed", "a âncora divergente é acusada por nome")
+  assert.notEqual(r.verdict, "unchanged",
+    "worktree limpo NÃO absolve âncora divergente — o commit mudou debaixo da missão")
+  assert.equal(r.dimensions.graphHash, "unchanged", "e as demais continuam sendo julgadas por si")
+})
