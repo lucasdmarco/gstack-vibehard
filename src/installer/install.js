@@ -401,7 +401,14 @@ async function refreshHooks(harnessIds, report) {
  * A poda é conservadora por construção — só sai o que o MANIFEST diz que nós
  * instalamos. Arquivo que o usuário pôs na pasta não é nosso e fica.
  */
-function podarOrfaos(hooksSource, hookTargets, report) {
+/**
+ * EXPORTADA para ser exercitavel: ela decide o que SAI do disco do usuario, e
+ * decisao de remocao precisa de teste proprio. A poda e conservadora por
+ * construcao -- so sai o que o MANIFEST diz que nos instalamos -- e o `skipped`
+ * existe para o caso em que o pacote nao expoe hooks legiveis, onde remover
+ * seria agir sem saber o que e nosso.
+ */
+export function podarOrfaos(hooksSource, hookTargets, report) {
   const r = podarHooks({
     hooksSource,
     targets: hookTargets.map((t) => t.dir),

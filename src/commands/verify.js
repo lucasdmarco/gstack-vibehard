@@ -150,7 +150,7 @@ export function warningCause(report) {
  * houve, quando o que houve foi a medição perder o objeto. Numa tabela, status
  * sem entrada é visível; numa cadeia, ele é absorvido.
  */
-const MENSAGEM_DO_STATUS = Object.freeze({
+export const MENSAGEM_DO_STATUS = Object.freeze({
   ready: () => success("Projeto PRONTO — todos os gates aplicáveis passaram."),
   ready_with_warnings: (r) => warn(`Pronto COM AVISOS — ${warningCause(r)}. Não é Zero-Trust completo.`),
   pending_product: () => warn("NÃO declarado pronto: runtime/preview pendente (o app/preview não roda ainda). Build/testes passaram."),
@@ -164,8 +164,16 @@ const MENSAGEM_DO_STATUS = Object.freeze({
   },
 })
 
-// "PRONTO" só em ready; nunca em pending_product/blocked/timeout/inconclusive.
-function renderVerifyStatus(report) {
+/**
+ * "PRONTO" só em `ready`; nunca em pending_product/blocked/timeout/inconclusive.
+ *
+ * EXPORTADA para ser exercitável. O comentário da tabela acima explica por que
+ * ela é tabela: numa cadeia de `if`, um status novo cai no `else` — "gates
+ * falharam" — e o run acusa uma falha que não houve. Numa tabela, status sem
+ * entrada é VISÍVEL. Essa afirmação só vale se alguém a verificar, e verificar
+ * exige alcançar a função.
+ */
+export function renderVerifyStatus(report) {
   const render = MENSAGEM_DO_STATUS[report.status]
   if (render) return render(report)
   error(`BLOQUEADO — gates obrigatórios falharam: ${report.failed.join(", ")}`)
