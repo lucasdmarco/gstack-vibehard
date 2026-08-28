@@ -86,7 +86,35 @@ function snapshot(raiz) {
  * Continua BOUNDED de proposito: servico que nunca sobe precisa falhar, e nao
  * pendurar a suite.
  */
-const TETO_DE_PRONTIDAO_SEG = 60
+const TETO_BASE_SEG = 60
+
+/**
+ * SOB MEDICAO DE COBERTURA, O TETO SOBE -- e o numero saiu de medicao, nao de
+ * chute.
+ *
+ * A FASE 1 do RC2 ligou `NODE_V8_COVERAGE` nos shards do Ubuntu. A variavel e
+ * RE-INJETADA pelo Node em toda a arvore de processos (e por isso a medicao
+ * alcanca netos), entao cada `node` que este cenario spawna -- o CLI e o
+ * servico que ele sobe -- passa a pagar instrumentacao de cobertura.
+ *
+ * MEDIDO na run 33184890364, no MESMO arquivo e no MESMO commit:
+ *
+ *     ubuntu (com cobertura) .... 66468ms  -> estourou os 60s
+ *     macOS  (sem cobertura) ....  7690ms
+ *     windows (sem cobertura) ... 21056ms
+ *
+ * 8,6x mais lento que o macOS. Nao e carga do runner nem flakiness: e o custo da
+ * instrumentacao que o proprio harness ligou.
+ *
+ * Isto continua sendo TETO DE HARNESS, e nao requisito de desempenho do produto.
+ * `ready` segue obrigatorio e `unhealthy` segue reprovando -- o que o teto mede e
+ * quanto tempo o CENARIO tem para ficar de pe. Cobrar do produto a lentidao que a
+ * medicao introduziu seria acusa-lo de um custo que nao e dele.
+ *
+ * Continua BOUNDED: servico que nunca sobe precisa falhar, e nao pendurar a
+ * suite.
+ */
+const TETO_DE_PRONTIDAO_SEG = process.env.NODE_V8_COVERAGE ? TETO_BASE_SEG * 3 : TETO_BASE_SEG
 
 function cenario(t) {
   const runId = `gstackproof-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
