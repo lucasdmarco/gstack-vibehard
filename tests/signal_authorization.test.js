@@ -362,4 +362,3 @@ test("MUTAÇÃO: registro ausente que 'confere' passaria PID reutilizado por nos
   assert.equal(r.authorized, false)
   assert.equal(r.rule, "identidade_nao_confere")
 })
-
