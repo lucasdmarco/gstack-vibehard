@@ -214,9 +214,19 @@ const camposAusentes = (d) => CAMPOS_DA_PROMOCAO.filter((c) => d[c] === undefine
 /** As dimensões de escopo que a lease do §25.1 cobre. */
 const DIMENSOES_DE_ESCOPO = Object.freeze(["paths", "tools", "commands", "externalEffects"])
 
-/** Dimensão ausente vira lista VAZIA — e vazia não cobre nada (fail-closed). */
+/**
+ * Dimensão ausente vira lista VAZIA — e vazia não cobre nada (fail-closed).
+ *
+ * `decisao.scope` SEM fallback: `recusaDaPromocao` recusa antes com
+ * "sem `scope` exato" (`naoEhObjeto(c.decisao.scope)`), então esta função só roda
+ * com escopo presente. O `|| {}` era inalcançável, e um ramo inalcançável aqui
+ * sugeriria que promoção sem escopo chega a ser avaliada — e ela não chega.
+ *
+ * O fail-closed que IMPORTA continua no `escopo[d] || []`: escopo presente com
+ * `tools` omitido não pode significar "todas as ferramentas".
+ */
 function acaoDePromocao(decisao) {
-  const escopo = decisao.scope || {}
+  const escopo = decisao.scope
   const listas = Object.fromEntries(DIMENSOES_DE_ESCOPO.map((d) => [d, [...(escopo[d] || [])]]))
   return { ...listas, network: escopo.network === true }
 }

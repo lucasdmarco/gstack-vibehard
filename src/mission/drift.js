@@ -216,12 +216,25 @@ const resumoDasMudancas = (m) => ({
   desconhecidas: Boolean(m) && m.unknown.length > 0,
 })
 
-/** O pior veredito manda — a dimensão mais grave define o do conjunto. */
+/**
+ * O pior veredito manda — a dimensão mais grave define o do conjunto.
+ *
+ * SÓ RODA QUANDO ALGO BLOQUEIA. `vereditoFinal` chama esta função apenas com
+ * `bloqueia === true`, e `bloqueia` é a disjunção de motivo, dimensão suja,
+ * mudança contada e espécie desconhecida. Logo, se nenhuma dimensão está suja e
+ * não há motivo nem desconhecida, a única coisa que pode ter bloqueado é
+ * `mudou` — e por isso o caso "nenhuma dimensão suja" devolve `changed` DIRETO,
+ * sem ternário.
+ *
+ * O `: VEREDITO_LIMPO` que existia ali era inalcançável: `piorVeredito` nunca é
+ * chamada quando nada bloqueia. Manter o ramo sugeriria que esta função pode
+ * absolver, e ela não pode — quem absolve é o `bloqueia` do chamador.
+ */
 function piorVeredito(dimensions, mudou, desconhecidas, motivo) {
   if (motivo) return "unverifiable"
   if (desconhecidas) return "corrupt"
   const presentes = Object.values(dimensions).filter((v) => v !== VEREDITO_LIMPO)
-  if (presentes.length === 0) return mudou ? "changed" : VEREDITO_LIMPO
+  if (presentes.length === 0) return "changed"
   return [...presentes].sort((a, b) => VEREDITOS.indexOf(b) - VEREDITOS.indexOf(a))[0]
 }
 
