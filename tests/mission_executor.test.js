@@ -625,3 +625,98 @@ test("um adapter que LANÇA com caminho pessoal não persiste o caminho no ledge
   semNome(JSON.stringify(r.journal))
   semNome(r.reason)
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE A — os ramos que faltavam no executor
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A RECUSA PRECISA NOMEAR O NÓ, mesmo quando ele não tem `key`.
+ *
+ * `key` é o nome legível da tarefa; `id` é o identificador. Nem todo nó tem os
+ * dois, e a recusa por estado errado é justamente a mensagem que alguém vai ler
+ * para descobrir o que aconteceu. Sem o fallback, ela diria "nó `undefined` está
+ * `pending`" — um diagnóstico que não localiza nada.
+ *
+ * CLASSIFICAÇÃO: caminho válido (mensagem de uma recusa).
+ */
+test("nó fora de `ready` é recusado, e a mensagem o nomeia por `key` OU por `id`", async () => {
+  const comKey = await rodar({ no: { id: "n1", key: "build", state: "pending" }, adapter: adapterContado().fn })
+  assert.equal(comKey.status, "rejected", "só `ready` executa")
+  assert.match(comKey.reason, /`build`/, "com `key`, a mensagem usa o nome legível")
+
+  const semKey = await rodar({ no: { id: "n7", state: "pending" }, adapter: adapterContado().fn })
+  assert.equal(semKey.status, "rejected")
+  assert.match(semKey.reason, /`n7`/, "sem `key`, a mensagem cai no `id` — nunca em `undefined`")
+  assert.doesNotMatch(semKey.reason, /undefined/, "recusa que não localiza o nó não é diagnóstico")
+})
+
+/**
+ * INTENT SEM ESCOPO: a ação derivada é VAZIA, e o registro recusa depois.
+ *
+ * A ordem aqui é o contrato, e ela surpreende quem lê só o final. `acaoDaTentativa`
+ * roda ANTES da validação de campos do intent, porque é ela que produz a ação que
+ * a lease precisa cobrir. Com `scope` ausente, as listas ficam VAZIAS — e vazio
+ * não cobre nada, que é o fail-closed do §25.1: omitir `tools` não pode
+ * significar "todas as ferramentas".
+ *
+ * A lease chega a autorizar (pedir nada cabe em qualquer lease), e é o REGISTRO
+ * que recusa, porque o journal não aceita intent sem escopo: um efeito que não
+ * sabe sob qual permissão aconteceu é efeito que ninguém autorizou.
+ *
+ * O importante é que NENHUM efeito acontece nos dois casos — e é isso que o
+ * teste mede.
+ *
+ * CLASSIFICAÇÃO: recusa de segurança.
+ */
+test("intent SEM `scope` deriva ação VAZIA e é recusado no registro — sem efeito nenhum", async () => {
+  const a = adapterContado()
+  await assert.rejects(
+    () => rodar({ intent: intent({ scope: undefined }), adapter: a.fn }),
+    /falta scope/,
+    "intent sem escopo não pode ser registrado",
+  )
+  assert.equal(a.chamadas.length, 0, "e o adapter NUNCA foi chamado — a recusa vem antes do efeito")
+})
+
+test("CONTROLE NEGATIVO: escopo ausente não vira escopo TOTAL — pedir fora da lease recusa", async () => {
+  // O que prova que a lista vazia é fail-closed: um intent que PEDE caminho fora
+  // da lease é recusado pela própria lease, antes de qualquer registro. Se
+  // ausência virasse "tudo", este pedido passaria pela autorização.
+  const a = adapterContado()
+  const r = await rodar({
+    intent: intent({ scope: { paths: ["fora-da-lease.js"], tools: ["edit"] } }),
+    adapter: a.fn,
+  })
+  assert.equal(r.status, "rejected", "caminho fora da lease não executa")
+  assert.equal(a.chamadas.length, 0, "e o adapter nunca é chamado — a recusa vem ANTES do efeito")
+})
+
+/**
+ * INTENT SEM `nodeId` HERDA O NÓ QUE ESTÁ SENDO EXECUTADO.
+ *
+ * Quem chama já disse qual nó executar; repetir o id no intent é redundância que
+ * pode divergir. O `?? no.id` faz o registro apontar para o nó certo mesmo
+ * quando o intent não o declara — e o `nodeId` do evento é o que liga a
+ * tentativa ao grafo depois.
+ *
+ * CLASSIFICAÇÃO: caminho válido.
+ */
+test("intent SEM `nodeId` registra o nó que está sendo executado, não `undefined`", async () => {
+  const a = adapterContado()
+  const r = await rodar({ intent: intent({ nodeId: undefined }), adapter: a.fn })
+
+  assert.equal(r.status, "succeeded", `deveria executar — ${JSON.stringify(r.reason)}`)
+  const eventoIntent = r.journal.events.find((e) => e.type === "intent")
+  assert.equal(eventoIntent.nodeId, "n1", "o nó do evento é o nó executado")
+  assert.notEqual(eventoIntent.nodeId, undefined, "sem isso, o evento não ligaria a tentativa ao grafo")
+})
+
+test("intent COM `nodeId` próprio preserva o declarado", async () => {
+  // O par: quando o intent declara, o declarado é que vale — o fallback não pode
+  // sobrescrever a intenção de quem chamou.
+  const a = adapterContado()
+  const r = await rodar({ intent: intent({ nodeId: "n1" }), adapter: a.fn })
+  const eventoIntent = r.journal.events.find((e) => e.type === "intent")
+  assert.equal(eventoIntent.nodeId, "n1")
+})
