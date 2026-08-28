@@ -1,12 +1,12 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { cleanupTmp } from "./helpers/tmp.js"
 import {
   ingerirRelatorios, celulaDoResultado, oraculosDoRecibo,
-  divergenciasDeProveniencia, problemasDoRelatorio, RECIBOS_DA_CELULA,
+  divergenciasDeProveniencia, problemasDoRelatorio, RECIBOS_DA_CELULA, majorDoNode, lerTexto,
 } from "../src/release/matrix-intake.js"
 import { chaveDaCelula } from "../src/release/support-matrix.js"
 import { problemasDaCelula } from "../src/meta/prd52-schemas.js"
@@ -420,4 +420,198 @@ test("MUTATION CONTROL: sobrescrever recibo em vez de acusar conflito devolve o 
     assert.deepEqual(ingerirRelatorios({ dir, expectedCommit: COMMIT }).receipts, {},
       "a versão CORRETA não escolhe entre as duas — recusa as duas")
   } finally { cleanupTmp(dir) }
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE B — ingestão da matriz: relatório incompleto e ilegível
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * RESULTADO SEM `checks` NÃO SUSTENTA RECIBO NENHUM.
+ *
+ * `oraculosDoRecibo` lista quais oráculos sustentam cada recibo da célula. Um
+ * resultado sem a lista de checks é um relatório que não mediu nada — e a
+ * resposta precisa ser "nenhum oráculo", nunca um estouro e nunca uma lista
+ * inventada.
+ *
+ * CLASSIFICAÇÃO: caminho válido (leitura defensiva de artefato externo).
+ */
+test("resultado SEM `checks` não sustenta oráculo nenhum, e não estoura", () => {
+  for (const vazio of [{}, { checks: undefined }, { checks: [] }]) {
+    for (const campo of RECIBOS_DA_CELULA) {
+      assert.deepEqual(oraculosDoRecibo(campo, vazio), [],
+        `${campo} sobre ${JSON.stringify(vazio)}: sem checks não há oráculo`)
+    }
+  }
+})
+
+test("o major do Node é lido do formato do workflow, e ausência não vira número", () => {
+  // A grade do workflow escreve `v20.20.2`; o runbook às vezes escreve `20`. Os
+  // dois precisam casar, e um valor ausente precisa virar string vazia em vez de
+  // `"undefined"` — que casaria com qualquer coisa por acidente.
+  assert.equal(majorDoNode("v20.20.2"), "20")
+  assert.equal(majorDoNode("22.1.0"), "22")
+  assert.equal(majorDoNode("18"), "18")
+  for (const ausente of [null, undefined, ""]) {
+    assert.equal(majorDoNode(ausente), "", `${JSON.stringify(ausente)} não pode virar um major plausível`)
+  }
+})
+
+test("relatório SEM `os` é recusado pela plataforma, não aceito com default", () => {
+  // `os` é `linux/x64`: a plataforma vem da primeira metade e a arquitetura da
+  // segunda. Sem `os`, a plataforma fica VAZIA — e vazia não casa com célula
+  // nenhuma da tabela, que é o fail-closed certo. Inventar uma plataforma
+  // aceitaria evidência de um SO que ninguém sabe qual é.
+  const problemas = problemasDoRelatorio({ ...relatorio(), os: undefined })
+  assert.deepEqual(problemas, ["plataforma fora da tabela: undefined"],
+    "a recusa precisa nomear a plataforma ausente")
+})
+
+test("a arquitetura cai em `x64` quando o relatório declara só a plataforma", () => {
+  // O outro lado de `String(os).split("/")[1] || "x64"`: um relatório que diz
+  // `linux` sem arquitetura é aceito como `linux/x64`, porque é o que a grade
+  // do workflow assume. O que não pode é a arquitetura virar `undefined` e a
+  // chave da célula ficar impossível de casar.
+  const problemas = problemasDoRelatorio({ ...relatorio(), os: "linux" })
+  assert.deepEqual(problemas, [], `\`linux\` sem arquitetura deveria ser aceito — ${JSON.stringify(problemas)}`)
+})
+
+test("relatório que NÃO É REGISTRO é recusado antes de qualquer leitura de campo", () => {
+  // Arquivo de matriz vem de outra máquina, por artefato de CI. Ele pode chegar
+  // como `null` (download vazio), lista (formato antigo) ou string (erro de
+  // serialização) — e nenhum desses tem campos a ler.
+  for (const lixo of [null, undefined, [], "relatorio", 42]) {
+    assert.deepEqual(problemasDoRelatorio(lixo), ["relatorio nao e objeto"],
+      `${JSON.stringify(lixo)} precisa ser recusado pela forma, não pelo conteúdo`)
+  }
+})
+
+test("arquivo ILEGÍVEL no diretório da matriz não derruba a ingestão dos outros", (t) => {
+  // Artefato truncado no download é estado real. Derrubar a ingestão inteira
+  // perderia as células que chegaram íntegras — e a matriz ficaria sem evidência
+  // por causa de um arquivo.
+  const dir = comRelatorios([relatorio()])
+  t.after(() => cleanupTmp(dir))
+  writeFileSync(path.join(dir, "runtime-matrix-quebrado-node.json"), "{ isto nao e json")
+
+  const r = ingerirRelatorios({ cwd: dir, dir, expectedCommit: COMMIT })
+  assert.equal(r.read, 2, "os DOIS arquivos são lidos — o ilegível não some da contagem")
+  assert.equal(r.accepted, 1, "só o íntegro é aceito")
+  assert.equal(r.rejected.length, 1, "e o ilegível é REJEITADO explicitamente, com registro")
+  assert.match(JSON.stringify(r.rejected), /quebrado/,
+    "o nome do arquivo precisa aparecer — senão ninguém sabe qual baixar de novo")
+})
+
+test("commit do runbook com 7 caracteres casa com o `rev-parse` de 40", () => {
+  // `git rev-parse HEAD` devolve 40 e um runbook costuma carregar 7. Exigir
+  // igualdade literal reprovaria a evidência CERTA pelo formato — e quem
+  // apanhasse disso acabaria afrouxando a regra inteira para fazer passar.
+  const curto = COMMIT.slice(0, 7)
+  const docs = [{ ...relatorio({ commit: curto }), file: "r.json" }]
+  assert.deepEqual(divergenciasDeProveniencia(docs, { expectedCommit: COMMIT }), [],
+    "prefixo de 7 é o mesmo commit")
+})
+
+test("CONTROLE NEGATIVO: prefixo curto DEMAIS não casa — 6 caracteres não identificam commit", () => {
+  const curtissimo = COMMIT.slice(0, 6)
+  const docs = [{ ...relatorio({ commit: curtissimo }), file: "r.json" }]
+  const d = divergenciasDeProveniencia(docs, { expectedCommit: COMMIT })
+  assert.ok(d.length > 0, "menos de 7 caracteres não prova identidade de commit")
+})
+
+test("CONTROLE NEGATIVO: commit AUSENTE nos dois lados não vira 'mesmo commit'", () => {
+  // O caso que a comparação por prefixo poderia deixar passar: duas strings
+  // vazias têm prefixo comum de comprimento zero. A exigência de 7 caracteres é
+  // o que impede "nada" de casar com "nada".
+  const docs = [{ ...relatorio({ commit: "" }), file: "r.json" }]
+  const d = divergenciasDeProveniencia(docs, { expectedCommit: "" })
+  assert.ok(d.length > 0, "ausência dos dois lados NÃO é concordância")
+})
+
+test("`celulaDoResultado` com resultado SEM checks não afirma oráculo aprovado", () => {
+  // `oraculoOk` responde se um oráculo PASSOU. Sem a lista de checks, a resposta
+  // é NÃO — nunca "sim por omissão". Um relatório que não mediu nada não pode
+  // sustentar recibo, e é assim que célula sem evidência vira célula inválida.
+  const semChecks = celulaDoResultado(relatorio(), { node: "v20.20.2", verdict: "runtime_compatible" })
+  const comChecks = celulaDoResultado(relatorio(), resultado())
+  assert.notDeepEqual(semChecks, comChecks,
+    "resultado sem checks e resultado medido NÃO podem produzir a mesma célula")
+})
+
+test("DIRETÓRIO com nome de relatório é IGNORADO — só arquivo é candidato", (t) => {
+  // O caso que um unzip mal feito produz. Ele nem chega à leitura: `filhosDe`
+  // exige `isFile()`. Contá-lo como relatório lido inflaria a evidência da
+  // matriz com uma célula que não existe.
+  const dir = comRelatorios([relatorio()])
+  t.after(() => cleanupTmp(dir))
+  mkdirSync(path.join(dir, "runtime-matrix-diretorio-node.json"))
+
+  const r = ingerirRelatorios({ cwd: dir, dir, expectedCommit: COMMIT })
+  assert.equal(r.read, 1, "só o arquivo de verdade conta")
+  assert.equal(r.accepted, 1)
+})
+
+test("`lerTexto` devolve `null` para caminho ilegível, em vez de estourar", () => {
+  // O `catch` guarda uma corrida REAL: o arquivo some entre o `readdir` e o
+  // `readFileSync`, o que acontece enquanto o CI ainda escreve artefatos no
+  // diretório. Estourar ali derrubaria a ingestão das células que chegaram
+  // inteiras — perder tudo por causa de um arquivo em trânsito.
+  const inexistente = path.join(tmpdir(), `gstack-nao-existe-${Date.now()}.json`)
+  assert.equal(lerTexto(inexistente), null, "ausente devolve `null`, não exceção")
+  assert.equal(lerTexto(tmpdir()), null, "diretório também — ler o que não é arquivo não estoura")
+})
+
+test("sem `dir`, a ingestão procura no diretório canônico dentro do `cwd`", () => {
+  // O caminho de produção: o comando passa só o `cwd`, e o módulo resolve o
+  // diretório de relatórios. Sem o fallback, a ingestão leria `undefined` e
+  // reportaria zero relatórios — indistinguível de "a matriz não rodou".
+  const vazio = ingerirRelatorios({ cwd: path.join(tmpdir(), `gstack-sem-dir-${Date.now()}`) })
+  assert.equal(vazio.read, 0, "diretório canônico ausente: nada lido")
+  assert.ok(typeof vazio.dir === "string" && vazio.dir.length > 0,
+    "e o caminho procurado precisa aparecer no resultado, para o diagnóstico dizer ONDE olhou")
+})
+
+test("commit `null` de um lado não casa com commit real do outro", () => {
+  // `String(a || "")` normaliza ausência para vazio, e a exigência de 7
+  // caracteres faz o resto: vazio nunca casa com um sha de verdade.
+  const docs = [{ ...relatorio({ commit: null }), file: "r.json" }]
+  const d = divergenciasDeProveniencia(docs, { expectedCommit: COMMIT })
+  assert.ok(d.length > 0, "commit ausente no relatório não pode casar com o esperado")
+})
+
+test("célula de relatório SEM `os` registra arquitetura `x64`, nunca `undefined`", () => {
+  // A chave da célula é `os` + `arch` + `nodeVersion`. Uma arquitetura
+  // `undefined` produziria uma chave que não casa com nenhuma da grade, e a
+  // evidência ficaria órfã: medida, gravada, e invisível para a matriz.
+  const c = celulaDoResultado({ ...relatorio(), os: undefined }, resultado())
+  assert.equal(c.arch, "x64", "sem `os`, a arquitetura cai no padrão da grade")
+
+  const soPlataforma = celulaDoResultado({ ...relatorio(), os: "linux" }, resultado())
+  assert.equal(soPlataforma.arch, "x64", "`linux` sem barra também")
+
+  const completo = celulaDoResultado({ ...relatorio(), os: "linux/arm64" }, resultado())
+  assert.equal(completo.arch, "arm64", "e a declarada, quando existe, é preservada")
+})
+
+test("recibo NÃO é emitido quando o resultado não tem a lista de checks", () => {
+  // `oraculoOk` responde se um oráculo PASSOU; sem checks a resposta é NÃO para
+  // todos. O recibo só existe quando TODOS os oráculos que o sustentam
+  // passaram — e nenhum passou é diferente de "não havia o que verificar".
+  const semChecks = celulaDoResultado(relatorio(), { node: "v20.20.2", verdict: "runtime_compatible", checks: undefined })
+  for (const campo of RECIBOS_DA_CELULA) {
+    assert.equal(semChecks[campo], null, `${campo} não pode existir sem oráculo que o sustente`)
+  }
+
+  const comChecks = celulaDoResultado(relatorio(), resultado())
+  assert.ok(RECIBOS_DA_CELULA.some((campo) => comChecks[campo] !== null),
+    "pré-condição: com oráculos aprovados, ao menos um recibo é emitido")
+})
+
+test("commit ausente NOS DOIS lados não vira concordância", () => {
+  // `String(a || "")` normaliza `null`/`undefined` para vazio dos dois lados, e
+  // a exigência de 7 caracteres é o que impede "nada" de casar com "nada" —
+  // duas strings vazias têm prefixo comum de comprimento zero.
+  const docs = [{ ...relatorio({ commit: undefined }), file: "r.json" }]
+  const d = divergenciasDeProveniencia(docs, { expectedCommit: undefined })
+  assert.ok(d.length > 0, "ausência dos dois lados NÃO prova que é o mesmo commit")
 })
