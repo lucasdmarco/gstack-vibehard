@@ -269,16 +269,21 @@ export function classifyKillResult({ error = null, aliveAfter } = {}) {
   if (isAccessDeniedError(error)) return "access_denied"
   return error ? "signal_failed" : "still_alive"
 }
-// Decide o ownership ANTES de matar (P1.1). Sem getAgeSec, mantém o caminho legado (procede).
+/**
+ * Decide o ownership ANTES de matar (P1.1).
+ *
+ * SEM a guarda `!ctx.getAgeSec`, e a razao vale registrar: `stopAll` passou a
+ * SEMPRE injetar uma sonda (`opts.getAgeSec || idadeDoProcessoSeg`) quando a
+ * unificacao da sonda de idade foi feita, entao `ctx.getAgeSec` nunca mais e
+ * ausente aqui. O ramo `no_age_probe` virou inalcancavel NESSE momento -- e
+ * mante-lo sugeriria um caminho legado que nao existe mais.
+ *
+ * "Nao observar" continua sendo um caso REAL: e a sonda devolvendo `null`, e
+ * quem decide sobre isso e `identidadeDoContexto` mais abaixo, com a regra POR
+ * PLATAFORMA da porta de autorizacao.
+ */
 function ownershipFor(svc, ctx) {
-  if (!ctx.getAgeSec) return { ours: true, verified: false, reason: "no_age_probe" }
   return ownershipVerdict(svc, ctx.getAgeSec(svc.pid), ctx.now || Date.now())
-}
-// Ownership não-nosso → status de "pulado" (fail-closed ou reusado). @returns row ou null.
-function skipRow(svc, own) {
-  if (own.ours) return null
-  const status = own.reason === "unverified_baseline" ? "skipped_unverified" : "skipped_foreign"
-  return { name: svc.name, status, pid: svc.pid }
 }
 function attemptKill(svc, ctx, own) {
   // PRD51 S51.1: tenta o kill, depois PROBE de liveness — a probe decide o status,
@@ -330,8 +335,15 @@ function stopService(svc, ctx) {
   if (!permissao.authorized) {
     return { name: svcName(svc), status: statusDaRecusa(permissao.rule), pid: svc.pid, rule: permissao.rule, detail: permissao.reason }
   }
-  const own = ownershipFor(svc, ctx)
-  return skipRow(svc, own) || attemptKill(svc, ctx, own)
+  // SEM `skipRow`: a porta de autorizacao acima ja recusa os DOIS casos que ele
+  // cobria -- `sem_baseline` (registro sem `startedAt`) e `identidade_nao_confere`
+  // (idade observada divergente) -- e devolve `skipped_unverified` e
+  // `skipped_foreign`, exatamente os status que ele produzia. Medido: os dois
+  // cenarios param na porta e nunca chegavam aqui.
+  //
+  // `ownershipFor` FICA: `attemptKill` usa `own.reason` para anexar a nota
+  // `unverified_age`, que e informacao de diagnostico, nao decisao de barrar.
+  return attemptKill(svc, ctx, ownershipFor(svc, ctx))
 }
 
 /**
@@ -412,7 +424,9 @@ function segundosDeEtime(texto) {
  * quando ninguem observava, e o sinal saia mesmo assim.
  */
 function identidadeDoContexto(svc, ctx) {
-  if (!ctx.getAgeSec) return null
+  // Sem guarda de ausencia: `stopAll` sempre injeta a sonda. O caso que importa
+  // -- e que continua tratado abaixo -- e a sonda RODAR e nao conseguir
+  // observar, devolvendo `null`.
   const idade = ctx.getAgeSec(svc.pid)
   // NAO OBSERVAR NAO E OBSERVAR E DIVERGIR, e confundir os dois foi um defeito
   // MEU que o CI pegou: com a sonda devolvendo `null`, `identidadeObservada`
