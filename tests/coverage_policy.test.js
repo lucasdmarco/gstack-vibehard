@@ -7,6 +7,7 @@ import {
   razao, caiu, vereditoDoRatchet, vereditoDiferencial, vereditoDaDecisaoTotal,
   vereditoDasExclusoes, vereditoDoInventario, problemasDoBaseline, vereditoDaCobertura,
   MODULOS_DE_DECISAO_TOTAL, SCHEMA_BASELINE, LIMITES_DIFERENCIAIS, vereditoDaObservabilidade,
+  problemasDaExclusao,
 } from "../src/release/coverage-policy.js"
 
 const raiz = path.resolve(import.meta.dirname, "..")
@@ -375,4 +376,78 @@ test("o portao de observabilidade so entra quando ha inventario", () => {
   const portao = comInventario.portoes.find((p) => p.portao === "observabilidade")
   assert.equal(portao.ok, false)
   assert.ok(comInventario.problemas.some((p) => p.portao === "observabilidade"))
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LOTE B — os ramos defensivos da própria política de cobertura
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("`caiu` com contagem INVÁLIDA de qualquer lado responde `false` — não medir não é cair", () => {
+  // A política julga números que vêm de um relatório do c8. Se um dos lados não
+  // é medição, a resposta não pode ser "caiu" (acusaria regressão inexistente)
+  // nem "subiu" (esconderia uma real). É `false`, e quem reprova é a regra
+  // `metrica_ausente_*`, que sabe dizer QUAL lado faltou.
+  const valida = contagem(50, 100)
+  for (const invalida of [null, undefined, {}, { covered: 5 }, "80%"]) {
+    assert.equal(caiu(invalida, valida), false, `${JSON.stringify(invalida)} à esquerda`)
+    assert.equal(caiu(valida, invalida), false, `${JSON.stringify(invalida)} à direita`)
+  }
+})
+
+test("`caiu` com denominador ZERO compara as razões diretamente", () => {
+  // `total: 0` tem razão 1 por definição (módulo sem funções não tem função
+  // descoberta). O produto cruzado não serve aqui — `0 * x < 0 * y` é sempre
+  // falso — então a comparação cai na razão direta.
+  const vazio = contagem(0, 0)
+  const cheio = contagem(100, 100)
+  const meio = contagem(50, 100)
+
+  assert.equal(caiu(vazio, cheio), false, "1 contra 1 não é queda")
+  assert.equal(caiu(meio, vazio), true, "0,5 contra 1 É queda")
+  assert.equal(caiu(vazio, meio), false, "1 contra 0,5 é subida")
+})
+
+test("exclusão que NÃO É REGISTRO é recusada pela FORMA, não por campo ausente", () => {
+  // O diagnóstico precisa mandar olhar o lugar certo: uma lista não tem `dono`
+  // nem `prazo` a declarar — ela não é uma exclusão.
+  for (const lixo of [null, undefined, [], "src/x.js", 42]) {
+    const p = problemasDaExclusao(lixo)
+    assert.equal(p[0].regra, "exclusao_invalida",
+      `${JSON.stringify(lixo)} precisa reprovar pela forma — recebi ${JSON.stringify(p[0])}`)
+  }
+})
+
+test("limites do diff: o contrato manda; sem contrato, o piso padrão", () => {
+  // `limiteDe` permite ao chamador apertar o piso, nunca afrouxá-lo em silêncio:
+  // quem passa limites está declarando uma exigência PRÓPRIA, e o default só
+  // entra quando a dimensão não foi declarada.
+  const diff = { tocouCodigo: true, totals: totais(contagem(88, 100), contagem(9, 10), contagem(9, 10)) }
+
+  assert.equal(vereditoDiferencial(diff).ok, false, "88% está abaixo do piso padrão de 90%")
+  assert.equal(vereditoDiferencial(diff, { limites: { lines: 0.80, statements: 0.80 } }).ok, true,
+    "com limite declarado mais baixo para ESSAS dimensões, passa")
+  assert.equal(vereditoDiferencial(diff, { limites: { functions: 0.99 } }).ok, false,
+    "e um limite mais ALTO numa dimensão continua valendo")
+})
+
+test("diff que declarou ter tocado código mas NÃO trouxe métricas reprova", () => {
+  // `tocouCodigo: true` sem `totals` é contradição: o medidor afirmou que houve
+  // código novo e não disse quanto dele foi coberto. Aprovar seria confiar na
+  // afirmação sem a medição que ela promete.
+  const v = vereditoDiferencial({ tocouCodigo: true, totals: undefined })
+  assert.equal(v.ok, false)
+  assert.deepEqual([...new Set(v.problemas.map((p) => p.regra))], ["diff_nao_medido"])
+  assert.equal(v.problemas.length, 4, "as quatro métricas precisam reclamar")
+})
+
+test("`vereditoDaCobertura` sem entrada NENHUMA reprova, em vez de estourar", () => {
+  // O portão é chamado por um executor que lê arquivos de disco. Se nada foi
+  // lido, a resposta é REPROVA — nunca uma exceção que derrubaria o CI sem dizer
+  // o que faltou, e nunca uma aprovação por ausência de dados.
+  for (const entrada of [undefined, null, {}]) {
+    const v = vereditoDaCobertura(entrada)
+    assert.equal(v.ok, false, `${JSON.stringify(entrada)} não pode aprovar`)
+    assert.ok(v.problemas.some((p) => p.regra === "baseline_ausente"),
+      "e o primeiro problema é a ausência de piso")
+  }
 })
