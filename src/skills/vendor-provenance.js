@@ -189,10 +189,26 @@ export function verificarVendor({ manifest, ler } = {}) {
   })
 }
 
+/**
+ * O `ler` DENTRO do `try`, e a razao e o proposito da injecao.
+ *
+ * `ler` existe para a MESMA verificacao rodar sobre o worktree, sobre um clone
+ * fresco e sobre bytes extraidos de um tarball -- e cada uma dessas fontes falha
+ * de um jeito: permissao negada, arquivo aberto por outro processo, tarball
+ * corrompido no meio, disco cheio.
+ *
+ * Com a chamada FORA do `try`, a excecao escapava de `verificarVendor` inteiro:
+ * um unico arquivo ilegivel derrubava a verificacao e os DEMAIS ficavam sem
+ * veredito nenhum. Um manifesto de procedencia que morre ao encontrar um
+ * problema de I/O e um manifesto que nao verifica.
+ *
+ * O desfecho continua fail-closed: nao conseguir ler NUNCA vira aprovado, e o
+ * motivo do SO chega ao relatorio para quem for investigar.
+ */
 function conferirArquivo(f, ler) {
-  const bytes = ler(f.path)
-  if (!bytes) return { path: f.path, type: f.type, ok: false, reason: "arquivo ausente" }
   try {
+    const bytes = ler(f.path)
+    if (!bytes) return { path: f.path, type: f.type, ok: false, reason: "arquivo ausente" }
     const atual = sourceHash(bytes, f.type)
     return {
       path: f.path,
