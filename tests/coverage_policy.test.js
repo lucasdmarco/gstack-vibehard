@@ -451,3 +451,77 @@ test("`vereditoDaCobertura` sem entrada NENHUMA reprova, em vez de estourar", ()
       "e o primeiro problema é a ausência de piso")
   }
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A ATRIBUIÇÃO do diferencial: cobertura DO DIFF, não do arquivo
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * FUNÇÃO E RAMO SÃO ATRIBUÍDOS POR LINHA.
+ *
+ * O lcov emite `FN:<linha>,<nome>` para cada função e `BRDA:<linha>,…` para cada
+ * ramo. Somar o arquivo inteiro quando o diff toca duas linhas não é rigor — é
+ * medir outra coisa, e cobrar do autor de um patch as funções que ele não
+ * escreveu. Um portão assim é desligado na primeira semana.
+ */
+test("DIFERENCIAL: só a função que COMEÇA numa linha tocada entra na conta", async () => {
+  const { medirDiff, lerLcov } = await import(pathToFileURL(
+    path.join(raiz, "scripts", "coverage-gate.mjs")).href)
+
+  const lcov = [
+    "SF:src/exemplo.js",
+    "FN:10,tocada", "FN:50,intocada",
+    "FNDA:3,tocada", "FNDA:0,intocada",
+    "FNF:2", "FNH:1",
+    "DA:10,1", "DA:50,0",
+    "BRDA:10,0,0,2", "BRDA:50,0,0,-",
+    "end_of_record",
+  ].join("\n")
+
+  const diff = ["--- a/src/exemplo.js", "+++ b/src/exemplo.js", "@@ -9,0 +10,1 @@", "+function tocada() {}"].join("\n")
+  const r = medirDiff(lerLcov(lcov), "origin/master", diff)
+
+  assert.deepEqual(r.totals.functions, { covered: 1, total: 1 },
+    "a função da linha 50 NÃO foi tocada pelo diff e não pode entrar no denominador")
+  assert.deepEqual(r.totals.branches, { covered: 1, total: 1 },
+    "o ramo da linha 50 também não")
+})
+
+test("DIFERENCIAL: função NOVA e descoberta reprova — é o que o portão existe para pegar", async () => {
+  const { medirDiff, lerLcov } = await import(pathToFileURL(
+    path.join(raiz, "scripts", "coverage-gate.mjs")).href)
+
+  const lcov = [
+    "SF:src/exemplo.js",
+    "FN:10,nova", "FNDA:0,nova", "FNF:1", "FNH:0",
+    "DA:10,0", "end_of_record",
+  ].join("\n")
+  const diff = ["--- a/src/exemplo.js", "+++ b/src/exemplo.js", "@@ -9,0 +10,1 @@", "+function nova() {}"].join("\n")
+  const r = medirDiff(lerLcov(lcov), "origin/master", diff)
+
+  assert.deepEqual(r.totals.functions, { covered: 0, total: 1 })
+  assert.equal(vereditoDiferencial(r).ok, false, "função nova sem teste PRECISA reprovar")
+  assert.ok(vereditoDiferencial(r).problemas.some((p) => p.metrica === "functions"))
+})
+
+test("MUTAÇÃO: a atribuição por ARQUIVO daria outro número — e o errado", async () => {
+  // O controle que fixa o defeito corrigido: com 1 função tocada e 99 intocadas
+  // e descobertas, a atribuição por arquivo diria 1/100 e reprovaria um patch
+  // que cobriu tudo o que escreveu.
+  const { medirDiff, lerLcov } = await import(pathToFileURL(
+    path.join(raiz, "scripts", "coverage-gate.mjs")).href)
+
+  const linhas = ["SF:src/grande.js", "FN:10,tocada", "FNDA:5,tocada"]
+  for (let i = 0; i < 99; i += 1) {
+    linhas.push(`FN:${100 + i},intocada${i}`, `FNDA:0,intocada${i}`)
+  }
+  linhas.push("FNF:100", "FNH:1", "DA:10,1", "end_of_record")
+
+  const diff = ["--- a/src/grande.js", "+++ b/src/grande.js", "@@ -9,0 +10,1 @@", "+function tocada() {}"].join("\n")
+  const r = medirDiff(lerLcov(linhas.join("\n")), "origin/master", diff)
+
+  assert.deepEqual(r.totals.functions, { covered: 1, total: 1 },
+    "só a tocada conta — por arquivo seria 1/100")
+  assert.equal(vereditoDiferencial(r).ok, true,
+    "um patch que cobriu tudo o que escreveu PRECISA passar")
+})
