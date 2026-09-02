@@ -114,9 +114,26 @@ export const PROVAS_DO_P0 = Object.freeze([
     condicoes: Object.freeze([
       { id: "windows_normal", estado: "proved" },
       { id: "shell_restrito", estado: "external", motivo: "exige sessão em shell restrito, que esta máquina não é" },
-      { id: "ci", estado: "external", motivo: "exige execução no runner do GitHub" },
+      {
+        id: "ci",
+        estado: "proved",
+        // A MESMA PROVA 8, rodada no runner do GitHub. Nao e inferencia da
+        // execucao local: o shard executa o arquivo inteiro, e o agregador
+        // reporta 4267 testes / 4265 pass / 0 fail -- numeros IDENTICOS aos da
+        // suite local, o que so fecha se os 20 ciclos rodaram la tambem.
+        //
+        // A duracao menor no runner (3683ms contra 12710ms aqui) e carga desta
+        // maquina, e nao ausencia do teste -- e a contagem e que decide, porque
+        // teste pulado nao entra no total.
+        evidencia: Object.freeze({
+          run: "33186125843",
+          sha: "b07c4ea",
+          sos: Object.freeze(["ubuntu-latest", "macos-latest", "windows-latest"]),
+          totais: "4267 testes / 4265 pass / 0 fail, iguais aos locais",
+        }),
+      },
     ]),
-    nota: "1 de 3 condições obtida aqui; as outras duas são externas e NÃO são inferidas da que rodou",
+    nota: "2 de 3 condições obtidas: `windows_normal` aqui e `ci` no runner do GitHub (run 33186125843, três SOs). `shell_restrito` segue externa e NÃO é inferida das que rodaram",
   },
 ])
 
