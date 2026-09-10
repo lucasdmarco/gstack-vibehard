@@ -1,7 +1,7 @@
 {
   "schemaVersion": "gstack.external-pending.v1",
-  "sourceCommit": "49fec2a1682bc6b125c48192b2bbce7333b5f176",
-  "generatedAt": "2026-08-20T01:30:23.497Z",
+  "sourceCommit": "d1a9f77cd2d8963b79d90c6dcde570a67b8cf771",
+  "generatedAt": "2026-09-10T01:27:29.835Z",
   "pending": [
     {
       "id": "clean_machine_certification",
@@ -21,8 +21,27 @@
       "id": "os_node_matrix",
       "closes": "pacote_cross_os",
       "blockedBy": "external_ci_execution",
-      "requires": "execução do workflow `runtime-compat.yml` no GitHub (nunca rodou)",
+      "requires": "run do `runtime-compat.yml` no commit auditado, com o oráculo de uninstall (S52.O), e os relatórios TRAZIDOS para `.gstack/evidence/runtime-matrix/`",
+      "steps": [
+        "gh workflow run runtime-compat.yml --ref master",
+        "gh run download <runId> -D .gstack/evidence/runtime-matrix",
+        "achatar: os artefatos vêm em subdiretório, e a ingestão lê `runtime-matrix-*.json` na raiz do diretório"
+      ],
       "verify": "node src/index.js prd gate --json  # criterio pacote_cross_os"
+    },
+    {
+      "id": "shell_restrito_20x",
+      "closes": "vinte_execucoes_sem_residual",
+      "blockedBy": "external_shell_restrito",
+      "requires": "sessao em shell RESTRITO (execution policy limitada, sem elevacao, politica de grupo aplicada) na mesma maquina Windows -- e NAO um terminal comum",
+      "steps": [
+        "abrir o shell restrito e confirmar que ele E restrito: `Get-ExecutionPolicy -List`",
+        "node --test tests/runtime_lifecycle_proofs.test.js",
+        "a PROVA 8 e a que fecha: `20 ciclos, zero residual`",
+        "gravar a saida em `.gstack/evidence/shell-restrito-20x.json` com: politica observada, commit (`git rev-parse HEAD`), versao do Node, contagem de ciclos e residuais",
+        "conferir que NAO sobrou processo: `Get-Process node` antes e depois precisam bater"
+      ],
+      "verify": "node src/index.js prd gate --json  # criterio p0_runtime_lifecycle"
     }
   ],
   "cleanMachine": {

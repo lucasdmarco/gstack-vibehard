@@ -18,7 +18,14 @@ jobs:
         node: [18, 20, 22]
     runs-on: ${{ matrix.os }}
     steps:
+      # `fetch-depth: 0` — a suite tem gates que consultam HISTORICO: `git cat-file`
+      # sobre o commit da ancora de evidencia, e `git diff --check <base>..HEAD`
+      # sobre os artefatos preservados. Num clone raso esses objetos nao existem,
+      # e a falha aparece como defeito de produto quando e falta de historia.
+      # Foram duas das 17 falhas do RC1 `158746c`.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -27,20 +34,113 @@ jobs:
       - run: node src/index.js doctor
         name: "Doctor check"
 
+  # SUITE EM SHARDS DETERMINISTICOS — RC2 Fase 2.
+  #
+  # O job unico morria no Ubuntu com `The runner has received a shutdown signal`
+  # sempre no MESMO ponto (3200 testes `ok` em tres execucoes), enquanto Windows
+  # completava 4007 e macOS 4006. Limite de duracao, memoria ou disco seria
+  # variavel e atingiria os tres; ponto fixo em um so sistema nao e isso.
+  #
+  # Rodar como UM processo escondia qual arquivo estava em voo: o resumo mostra o
+  # ultimo teste que passou, nao o que derrubou o runner. Cada shard roda arquivo
+  # a arquivo em processo proprio e grava recibo com exit code, SINAL, duracao e
+  # ultimo arquivo iniciado/concluido.
   test:
     strategy:
+      # `fail-fast: false` — sem isto, UM shard derruba a evidencia dos outros.
+      # Medido: o Ubuntu preemptado aos 4,6 min com ZERO teste reprovado cancelou
+      # macOS e Windows em cascata aos 4,9 e 4,7, antes de chegarem ao ponto que
+      # este RC precisa medir. Preempcao de um shard deve custar aquele shard.
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        shard: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
         name: "Install dependencies"
-      - run: npm test
-        name: "Unit tests (Node)"
+
+      # SO O UBUNTU MEDE COBERTURA, e de proposito. A uniao exige mesmo SHA,
+      # mesma tree, mesmo Node, mesmo c8 e mesma configuracao; juntar tres SOs
+      # misturaria medicoes que nao sao comparaveis (branch de plataforma so
+      # existe num deles). Windows e macOS continuam provando que a SUITE passa
+      # -- que e outra afirmacao, e continua obrigatoria.
+      #
+      # A coleta e por AMBIENTE: `test-shards.mjs` spawna um filho por arquivo
+      # sem sobrescrever `env`, entao cada filho -- e cada NETO, incluindo os
+      # testes que sobem processo de verdade -- escreve seu despejo bruto aqui.
+      - name: "Suite — shard ${{ matrix.shard }}/4 (concorrencia 2)"
+        id: suite
+        env:
+          NODE_V8_COVERAGE: ${{ matrix.os == 'ubuntu-latest' && format('{0}/cov-raw', runner.temp) || '' }}
+        run: node scripts/test-shards.mjs --shard ${{ matrix.shard }} --of 4 --concurrency 2 --out "${{ runner.temp }}/shard-receipts"
+
+      # `if: always()` porque o manifesto de um shard VERMELHO tambem precisa
+      # existir: e ele que diz ao agregador para recusar o conjunto. Apagar a
+      # evidencia do que falhou transformaria recusa em ausencia.
+      - name: "Manifesto de cobertura (shard ${{ matrix.shard }})"
+        if: always() && matrix.os == 'ubuntu-latest'
+        run: |
+          node scripts/coverage-shard.mjs \
+            --shard ${{ matrix.shard }} --total 4 \
+            --raw "${{ runner.temp }}/cov-raw" \
+            --exit-code ${{ steps.suite.outcome == 'success' && '0' || '1' }}
+
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'ubuntu-latest'
+        name: "Upload da cobertura bruta (shard ${{ matrix.shard }})"
+        with:
+          name: coverage-raw-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cov-raw/
+          retention-days: 7
+          if-no-files-found: warn
+
+      # `if: always()` — o recibo de um shard que FALHOU e justamente o que o
+      # agregador precisa ler. Subir so o do verde transformaria falha em
+      # silencio, que e o oposto do fail-closed.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-${{ matrix.os }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-receipts/
+          retention-days: 30
+
+  # AGREGADOR FAIL-CLOSED, um por sistema.
+  #
+  # Exige os QUATRO recibos, compara a uniao executada com a lista canonica e
+  # recusa ausencia, duplicata, truncamento, particao divergente e exit != 0. Um
+  # shard verde nao compensa a ausencia de outro -- o mesmo principio da matriz
+  # OS x Node: evidencia parcial nao e conclusao.
+  test-aggregate:
+    needs: test
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-${{ matrix.os }}-*
+          path: ${{ runner.temp }}/recibos
+          merge-multiple: true
+
+      - name: "Fecha a suite de ${{ matrix.os }} — fail-closed"
+        run: node scripts/test-shards.mjs --aggregate "${{ runner.temp }}/recibos" --of 4
 
   # PRD51 S51.10.2 criou este job para rodar a suíte INTEIRA no mínimo declarado (18) e no
   # LTS (20), porque "uma regressão exclusiva do Node 18 passaria batido".
@@ -69,6 +169,8 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -78,9 +180,17 @@ jobs:
         name: "Unit tests (Node ${{ matrix.node }}, informativo)"
 
   pytest:
+    # Conclusao PROPRIA: jobs do GitHub rodam em MAQUINAS SEPARADAS, entao a
+    # morte do runner do Ubuntu na suite Node nao pode ser confundida com falha
+    # daqui. Sem `fail-fast` proprio, o mecanismo de cada job fica indistinguivel
+    # no relatorio -- e foi exatamente o que aconteceu no RC1.
+    strategy:
+      fail-fast: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -93,8 +203,68 @@ jobs:
         name: "Install pytest"
       - run: python -m pytest tests/ -v
         name: "Unit tests (Python)"
-      - run: npm run coverage:ci
-        name: "Coverage gate (c8, baseline ≥70%)"
+      # A COBERTURA SAIU DAQUI. Este job rodava a suite Node INTEIRA so para
+      # medir -- a quinta execucao da mesma suite na mesma run, depois dos quatro
+      # shards. Agora a medicao acontece DENTRO dos shards que ja rodam, e a
+      # uniao vive em `coverage-aggregate`. O `pytest` volta a ser o que o nome
+      # diz.
+
+  # A UNIAO DA COBERTURA -- FASE 2 do ADR-007.
+  #
+  # Une os despejos BRUTOS do V8 dos quatro shards do Ubuntu e pede UM relatorio
+  # ao c8 depois da uniao. Nao ha merger de LCOV: percentual por shard nao e
+  # comparavel com percentual de outro shard, porque cada shard so conhece as
+  # funcoes e os ramos que ELE executou -- o denominador muda junto com o
+  # numerador, e `max`, media e soma erram cada um do seu jeito.
+  #
+  # Medido com funcoes disjuntas do mesmo arquivo: shard A 1/2, shard B 1/2,
+  # uniao 2/2. `max` daria 1/2. O contrato esta em `coverage_aggregation.test.js`.
+  coverage-aggregate:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        name: "Install dependencies"
+
+      # NAMESPACE POR SHARD. Os nomes que o V8 gera carregam pid e timestamp, e
+      # dois runners podem coincidir; sem diretorio proprio um despejo
+      # sobrescreveria o outro e a uniao perderia um shard EM SILENCIO.
+      - uses: actions/download-artifact@v4
+        name: "Baixa a cobertura bruta dos quatro shards"
+        with:
+          pattern: coverage-raw-*
+          path: ${{ runner.temp }}/cov-artefatos
+
+      # Fail-closed: exige exatamente 1..4, mesmo SHA/tree/Node/c8/config, nenhum
+      # shard vermelho, nenhum duplicado. Sem `continue-on-error`.
+      - name: "União exata + portões de cobertura"
+        run: |
+          node scripts/coverage-aggregate.mjs \
+            --artefatos "${{ runner.temp }}/cov-artefatos" \
+            --temp "${{ runner.temp }}/cov-unido" \
+            --report "${{ runner.temp }}/cov-report" \
+            --out .gstack/coverage/recibo-combinado.json
+
+      # O recibo sobe MESMO quando reprova -- e sobretudo quando reprova: e nele
+      # que estao as contagens brutas e o inventario de fontes nao medidas.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        name: "Upload do recibo combinado"
+        with:
+          name: coverage-combined
+          path: |
+            .gstack/coverage/recibo-combinado.json
+            ${{ runner.temp }}/cov-report/lcov.info
+            ${{ runner.temp }}/cov-report/coverage-summary.json
+          if-no-files-found: warn
+          retention-days: 30
 
   # PRD51 S51.6.1 (ação #2): publica o placar REAL do commit (nunca um número
   # fixo em doc) na aba Actions da run, via GITHUB_STEP_SUMMARY.
@@ -102,6 +272,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -114,6 +286,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -165,6 +339,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -179,6 +355,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -207,6 +385,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22

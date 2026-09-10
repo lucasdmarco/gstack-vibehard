@@ -1,26 +1,18 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile, mkdir, readFile, readdir, rename } from "node:fs/promises"
-import { existsSync } from "node:fs"
+import { mkdtemp, writeFile, mkdir, readFile, readdir, rename } from "node:fs/promises"
+import { existsSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
+import { execFileSync } from "node:child_process"
 import { readAllState, isAlive, waitPidsExit } from "../src/runtime/supervisor.js"
+import { rmComBackoff } from "./helpers/tmp.js"
 
 const repoRoot = path.resolve(import.meta.dirname, "..")
 const cmdMod = path.join(repoRoot, "src", "commands", "runtime-supervisor.js")
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-/** rm recursivo com retry/backoff próprio; retorna o último erro (null = sucesso). */
-async function rmWithBackoff(dir, attempts = 8) {
-  let lastErr = null
-  for (let i = 0; i < attempts; i++) {
-    try { await rm(dir, { recursive: true, force: true, maxRetries: 3 }); return null }
-    catch (e) { lastErr = e; await sleep(200 * (i + 1)) }
-  }
-  return lastErr
-}
 
 /**
  * Espera DETERMINÍSTICA de liberação do DIRETÓRIO inteiro (Windows): renomear um
@@ -60,7 +52,7 @@ async function cleanupProject(dir, stopCommand) {
   try { await stopCommand([], { cwd: dir }) } catch { /* idempotente */ }
   const stillAlive = await waitPidsExit(pids, { timeoutMs: 8000 }).catch(() => [])
   await waitDirRenameable(dir)
-  const lastErr = await rmWithBackoff(dir)
+  const lastErr = await rmComBackoff(dir)
   if (!lastErr) return
   // Diagnóstico completo — sem isso o CI só mostra "EBUSY: <dir>".
   const leftover = await readdir(path.join(dir, ".gstack", "runtime", "logs")).catch(() => [])
@@ -102,6 +94,53 @@ async function waitForDown(url, tries = 20) {
   return false
 }
 
+/**
+ * A CAPTURA FORENSE do cenário, antes e depois do `stop`.
+ *
+ * Este cenário falha no macOS do CI com a PORTA AINDA RESPONDENDO — ou seja, há
+ * um processo FUNCIONAL sobrevivente, e não um zumbi. Sem medir a máquina, as
+ * hipóteses são indistinguíveis entre si:
+ *
+ *   • o `stop` RECUSOU o sinal — e então o status e o state dizem qual regra;
+ *   • o sinal saiu e alcançou o grupo ERRADO — e então o `pgid` denuncia;
+ *   • quem serve a porta é um DESCENDENTE fora do grupo — e então o `lsof`
+ *     mostra um pid diferente do registrado.
+ *
+ * Uma linha em especial decide a primeira: `ps -o etimes=` é do procps do
+ * GNU/Linux, e a sonda de idade de PRODUÇÃO (`procAgePosix`) usa SÓ ela. Se o
+ * `ps` do macOS a rejeitar, a sonda devolve `null`, a porta de autorização não
+ * observa identidade nenhuma e RECUSA — deixando o processo vivo. Medir
+ * `etimes` e `etime` lado a lado no runner responde isso sem adivinhação.
+ *
+ * SÓ LEITURA: `ps` e `lsof` observam, não alteram nada.
+ */
+function forense(rotulo, { pid, pgid, porta }) {
+  if (process.platform === "win32") return `${rotulo}: (Windows — captura POSIX não se aplica)`
+  const rodar = (file, args) => {
+    try {
+      const out = execFileSync(file, args, { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000 })
+      return JSON.stringify(String(out).trim().slice(0, 400))
+    } catch (e) { return `<ERRO: ${String(e.message).slice(0, 160)}>` }
+  }
+  const grupo = pgid || pid
+  return [
+    `${rotulo} (pid=${pid}, pgid=${pgid ?? "(ausente no state)"}):`,
+    `    ps do pid.................: ${rodar("ps", ["-o", "pid,ppid,pgid,stat,command", "-p", String(pid)])}`,
+    `    etimes (sonda de produção): ${rodar("ps", ["-o", "etimes=", "-p", String(pid)])}`,
+    `    etime  (formato BSD)......: ${rodar("ps", ["-o", "etime=", "-p", String(pid)])}`,
+    `    grupo inteiro.............: ${rodar("ps", ["-o", "pid,ppid,pgid,stat,command", "-g", String(grupo)])}`,
+    `    quem serve a porta........: ${rodar("lsof", ["-nP", `-iTCP:${porta}`, "-sTCP:LISTEN"])}`,
+  ].join("\n")
+}
+
+/** O state do serviço depois do `stop`, ou o motivo de não ter sido possível ler. */
+function estadoAposStop(dir) {
+  try {
+    const p = path.join(dir, ".gstack", "runtime", "web.json")
+    return existsSync(p) ? readFileSync(p, "utf-8").slice(0, 400) : "(state removido — `stop` limpou)"
+  } catch (e) { return `(ilegível: ${e.code || e.message})` }
+}
+
 test("e2e: dev sobe um serviço real (sobrevive ao launcher) e stop o mata", async () => {
   const { devCommand, stopCommand } = await import(`${pathToFileURL(cmdMod)}?t=${Date.now()}`)
   const dir = await mkdtemp(path.join(tmpdir(), "gstack-e2e-"))
@@ -133,11 +172,29 @@ test("e2e: dev sobe um serviço real (sobrevive ao launcher) e stop o mata", asy
     const status = await waitForUp(`http://127.0.0.1:${realPort}/`)
     assert.equal(status, 200, "serviço respondendo após o dev sair (sobreviveu ao launcher)")
 
-    await stopCommand([], { cwd: dir })
+    // ANTES do sinal: o dono REGISTRADO, o grupo inteiro e quem serve a porta.
+    const alvo = { pid: state.pid, pgid: state.pgid, porta: realPort }
+    const antes = forense("ANTES do stop", alvo)
+    const donoRegistrado = JSON.stringify({
+      pid: state.pid, pgid: state.pgid, runId: state.runId, spawnedBy: state.spawnedBy,
+      startedAt: state.startedAt, command: state.command,
+    })
+
+    const resultadoDoStop = await stopCommand([], { cwd: dir })
 
     // após o stop a porta deve cair
     const down = await waitForDown(`http://127.0.0.1:${realPort}/`)
-    assert.equal(down, true, "porta liberada após o stop (árvore morta)")
+    // DIAGNOSTICO JUNTO DO VEREDITO. `down: false` sozinho diz que a porta
+    // continua respondendo e nao diz POR QUE -- se o `stop` recusou (e com qual
+    // regra), se matou e o processo sobreviveu, ou se nem chegou a tentar. No
+    // macOS do CI este caso falhava sem nada disso, e cada volta custava uma run.
+    assert.equal(down, true,
+      "porta liberada após o stop (árvore morta)\n"
+      + `  stop devolveu (exit code): ${JSON.stringify(resultadoDoStop)}\n`
+      + `  dono registrado no state.: ${donoRegistrado}\n`
+      + `  state depois do stop.....: ${estadoAposStop(dir)}\n`
+      + `  ${antes}\n`
+      + `  ${forense("DEPOIS do stop", alvo)}`)
   } finally {
     await cleanupProject(dir, stopCommand)
   }

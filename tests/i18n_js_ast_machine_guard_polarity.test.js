@@ -156,10 +156,16 @@ test("REPO: `runtime-supervisor.js` — a frase humana sai da guarda, o payload 
   const alvo = path.join(repoRoot, "src", "commands", "runtime-supervisor.js")
   const pts = analyzeFile(alvo, createAnalyzer([alvo]), { repoRoot })
 
-  const humano = pts.find((p) => p.line === 277)
+  // 307 -> 383 -> 402 e 308 -> 384 -> 403: DESLOCAMENTO PURO. A Fase 1 do RC2
+  // moveu os dois a primeira vez; a unificacao da sonda de idade (o comentario
+  // que explica por que `etimes` nao serve no BSD) moveu de novo, +19 linhas.
+  // Os callsites seguem byte-identicos e UNICOS no arquivo, e foi assim que a
+  // re-ancoragem foi auditada -- por identidade de conteudo, nunca por
+  // proximidade de linha.
+  const humano = pts.find((p) => p.line === 402)
   assert.equal(humano.underMachineGuard, false, '"Nada rodando" roda quando `--json` NAO foi pedido')
 
-  const maquina = pts.find((p) => p.line === 278)
+  const maquina = pts.find((p) => p.line === 403)
   assert.equal(maquina.argForm, "json_document_literal")
   assert.equal(maquina.underMachineGuard, true, "o `{\"stopped\":[]}` vive no `else` de `if (!json)`")
 })

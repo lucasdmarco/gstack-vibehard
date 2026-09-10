@@ -1,0 +1,125 @@
+{
+  "schema": "gstack.coverage-baseline.v1",
+  "derivedFromCommit": "2bb88f00f15f463920d8d8a202867bdd68d79418",
+  "treeHash": "f07ce77ead90354c66b9f29ee92738cc9632c023",
+  "node": "v22.23.2",
+  "c8": "c8@10.1.3",
+  "os": "ubuntu-latest",
+  "comando": "c8 report --all --include=src (uniao dos 4 shards ubuntu)",
+  "include": [
+    "src"
+  ],
+  "exclude": [],
+  "sourceConfigHash": "sha256:0c9feb6ef8fbb83d2c64d0ef754fb283bf2cb33d13755374bc825b8f3d5e9510",
+  "shardManifestHash": "sha256:a1de70204485eb3dfc6572c03ff48037b8ef5ed6421430808665808a7bd322ca",
+  "shards": [
+    {
+      "shardId": 1,
+      "rawFiles": 1102,
+      "rawPayloadHash": "sha256:fd5299f9ecdfc680580085e367f190ea301e940bf8ef603102524358b622fa08",
+      "testFiles": 117,
+      "conclusao": "success"
+    },
+    {
+      "shardId": 2,
+      "rawFiles": 226,
+      "rawPayloadHash": "sha256:bab4aefab50387e17005a033d7cc104fdc0ffcc9056518e4a87df50881ec388a",
+      "testFiles": 117,
+      "conclusao": "success"
+    },
+    {
+      "shardId": 3,
+      "rawFiles": 165,
+      "rawPayloadHash": "sha256:96226ee79c77c64ebcc9bd0ca55d2317bf4bf5cc3d774945270b65a4a9360665",
+      "testFiles": 116,
+      "conclusao": "success"
+    },
+    {
+      "shardId": 4,
+      "rawFiles": 159,
+      "rawPayloadHash": "sha256:48e757735ab5b74d89e5c414680908e9107c7de53db618af6c39dbf08221d450",
+      "testFiles": 116,
+      "conclusao": "success"
+    }
+  ],
+  "reciboCombinadoHash": "sha256:147024cf6ede89e534e7cdeff7b70372908cebaa647bae5c93b7907e0b34805d",
+  "lcovHash": "sha256:cd730d26da7b24efb9cc0394a5c2c4daeefc1c4716fa9ce4fb3edf80a46559ea",
+  "totals": {
+    "lines": {
+      "covered": 49046,
+      "total": 53665
+    },
+    "statements": {
+      "covered": 49046,
+      "total": 53665
+    },
+    "functions": {
+      "covered": 4247,
+      "total": 4926
+    },
+    "branches": {
+      "covered": 13059,
+      "total": 15319
+    }
+  },
+  "dividaInicial": {
+    "arquivosSemNenhumaCobertura": [
+      "src/capabilities/probe.js",
+      "src/mission/index.js"
+    ],
+    "fontesNaoMedidas": [],
+    "modulosDeDecisaoIncompletos": [
+      {
+        "alvo": "src/runtime/signal-authorization.js",
+        "regra": "decisao_incompleta",
+        "branches": "56/58"
+      },
+      {
+        "alvo": "src/mission/lease.js",
+        "regra": "decisao_incompleta",
+        "branches": "94/105"
+      },
+      {
+        "alvo": "src/mission/journal.js",
+        "regra": "decisao_incompleta",
+        "branches": "207/222"
+      },
+      {
+        "alvo": "src/mission/executor.js",
+        "regra": "decisao_incompleta",
+        "branches": "66/69"
+      },
+      {
+        "alvo": "src/runtime/supervisor.js",
+        "regra": "decisao_incompleta",
+        "branches": "224/252"
+      },
+      {
+        "alvo": "src/release/matrix-intake.js",
+        "regra": "decisao_incompleta",
+        "branches": "113/123"
+      },
+      {
+        "alvo": "src/skills/vendor-provenance.js",
+        "regra": "decisao_incompleta",
+        "branches": "70/71"
+      },
+      {
+        "alvo": "src/release/coverage-policy.js",
+        "regra": "decisao_incompleta",
+        "branches": "100/108"
+      },
+      {
+        "alvo": "src/dream/promotion-gate.js",
+        "regra": "decisao_incompleta",
+        "branches": "28/33"
+      },
+      {
+        "alvo": "src/mission/promotion.js",
+        "regra": "decisao_incompleta",
+        "branches": "109/115"
+      }
+    ]
+  },
+  "ancoradoEm": "2026-08-27T03:12:33.261Z"
+}

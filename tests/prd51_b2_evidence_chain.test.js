@@ -100,9 +100,42 @@ test("o tarball medido é o mesmo em recibo, âncora e ledger", () => {
   assert.match(doRecibo, /^sha256:[0-9a-f]{64}$/)
 })
 
-test("o commit da âncora existe no repositório e é o citado pelo ledger", () => {
+
+/**
+ * O objeto existe NESTE clone?
+ *
+ * `actions/checkout@v4` clona raso por padrao, e num clone raso `git cat-file` e
+ * `git diff <base>..HEAD` falham por FALTA DE HISTORIA -- nao por adulteracao.
+ * Os dois diagnosticos pedem acoes opostas: um manda buscar a historia, o outro
+ * manda investigar a evidencia. Confundi-los produziu as falhas 2725 e 2735 do
+ * RC1, que pareciam defeito de produto.
+ *
+ * O `test.yml` passou a usar `fetch-depth: 0`. Este helper existe para que, se
+ * alguem rodar num clone raso mesmo assim, a mensagem diga a verdade.
+ */
+const objetoPresente = (sha) => {
+  try {
+    execFileSync("git", ["cat-file", "-e", sha + "^{commit}"], { cwd: repoRoot, stdio: "pipe" })
+    return true
+  } catch { return false }
+}
+
+const cloneRaso = () => {
+  try {
+    return execFileSync("git", ["rev-parse", "--is-shallow-repository"], { cwd: repoRoot, encoding: "utf-8" }).trim() === "true"
+  } catch { return false }
+}
+
+test("o commit da âncora existe no repositório e é o citado pelo ledger", (t) => {
   const { sha } = ancora().commit
-  assert.equal(MATRIZ.commit, sha)
+  assert.equal(MATRIZ.commit, sha, "o ledger precisa citar a mesma âncora — isto não depende de histórico")
+  if (!objetoPresente(sha)) {
+    // AUSENCIA DE HISTORIA NAO E ADULTERACAO, e dizer o contrario mandaria
+    // investigar a evidencia quando o que falta e `fetch-depth: 0`.
+    assert.equal(cloneRaso(), true, "commit " + sha + " ausente num clone COMPLETO — aí sim a cadeia está quebrada")
+    t.skip("test_environment_invalid: clone raso nao carrega o commit da ancora")
+    return
+  }
   const tipo = execFileSync("git", ["cat-file", "-t", sha], { cwd: repoRoot, encoding: "utf-8" }).trim()
   assert.equal(tipo, "commit", "âncora aponta para objeto que não é commit — cadeia quebrada")
 })
@@ -249,9 +282,15 @@ test("os artefatos declaram `whitespace=cr-at-eol` junto do `-text`", () => {
   }
 })
 
-test("`git diff --check` aprova os artefatos preservados", () => {
-  const saida = execFileSync("git", ["diff", "--check", "6d06008..HEAD"], { cwd: repoRoot, encoding: "utf-8" })
-  assert.equal(saida.trim(), "", `diff --check reprovou:\n${saida.slice(0, 400)}`)
+test("`git diff --check` aprova os artefatos preservados", (t) => {
+  const BASE = "6d06008"
+  if (!objetoPresente(BASE)) {
+    assert.equal(cloneRaso(), true, `base ${BASE} ausente num clone COMPLETO`)
+    t.skip("test_environment_invalid: clone raso nao alcanca a base da comparacao")
+    return
+  }
+  const saida = execFileSync("git", ["diff", "--check", BASE + "..HEAD"], { cwd: repoRoot, encoding: "utf-8" })
+  assert.equal(saida.trim(), "", "diff --check reprovou: " + saida.slice(0, 400))
 })
 
 /**
