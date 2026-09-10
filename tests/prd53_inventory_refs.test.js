@@ -147,7 +147,15 @@ test("o runbook diz o que fazer E como conferir, para cada pendência", async ()
   const { construirPendenciasExternas, problemasDasPendencias } = await P()
   const d = construirPendenciasExternas({ cwd: repoRoot, commit: "abc1234" })
   assert.deepEqual(problemasDasPendencias(d), [])
-  assert.equal(d.pending.length, 3)
+  // CENSO PROPOSITAL: o numero e fixado para que ACRESCENTAR ou REMOVER uma
+  // pendencia seja NOTADO, e nunca silencioso. Uma lista que cresce sozinha e
+  // uma lista que ninguem revisa.
+  //
+  // Foi 3 ate o RC2 do PRD54, quando `shell_restrito_20x` entrou -- a terceira
+  // condicao da PROVA 8 do §2.1, que era a unica pendencia do programa sem
+  // entrada aqui. Atualizar este numero e o ato de revisar a lista.
+  assert.equal(d.pending.length, 4,
+    "mudou a quantidade de pendencias? confira a lista antes de atualizar o numero")
   for (const p of d.pending) {
     assert.ok(p.closes, `'${p.id}' não diz qual critério do portão ele destrava`)
     assert.ok(p.verify.includes("node src/index.js"), `'${p.id}' sem comando de conferência`)
