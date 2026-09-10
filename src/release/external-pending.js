@@ -72,6 +72,28 @@ const PENDENCIAS = Object.freeze([
     ],
     verify: "node src/index.js prd gate --json  # criterio pacote_cross_os",
   },
+  {
+    id: "shell_restrito_20x",
+    closes: "vinte_execucoes_sem_residual",
+    blockedBy: "external_shell_restrito",
+    // A TERCEIRA das tres condicoes do §2.1. As outras duas ja fecharam com
+    // evidencia propria: `windows_normal` nesta maquina e `ci` no runner do
+    // GitHub (run 33186125843, tres SOs). Esta NAO e inferida das que rodaram --
+    // declarar por analogia e a afirmacao que o §26.3 do PRD52 existe para
+    // impedir, e um shell restrito e exatamente onde `spawn` detached, sinal ao
+    // grupo e remocao de diretorio se comportam diferente.
+    requires: "sessao em shell RESTRITO (execution policy limitada, sem elevacao, "
+      + "politica de grupo aplicada) na mesma maquina Windows -- e NAO um terminal comum",
+    steps: [
+      "abrir o shell restrito e confirmar que ele E restrito: `Get-ExecutionPolicy -List`",
+      "node --test tests/runtime_lifecycle_proofs.test.js",
+      "a PROVA 8 e a que fecha: `20 ciclos, zero residual`",
+      "gravar a saida em `.gstack/evidence/shell-restrito-20x.json` com: politica observada, "
+        + "commit (`git rev-parse HEAD`), versao do Node, contagem de ciclos e residuais",
+      "conferir que NAO sobrou processo: `Get-Process node` antes e depois precisam bater",
+    ],
+    verify: "node src/index.js prd gate --json  # criterio p0_runtime_lifecycle",
+  },
 ])
 
 /**
